@@ -12,7 +12,7 @@ then paste sms-sender/AutoBill.gs into the Apps Script project (replace the whol
 import re, bisect, pathlib, datetime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ROOTS = ['abNewInvoices', 'abBillSmsDocs', 'smsCfg', 'compute', 'tenBal', 'DEFAULT_SETTINGS']
+ROOTS = ['abNewInvoices', 'abBillSmsDocs', 'abUnbilled', 'smsCfg', 'compute', 'tenBal', 'DEFAULT_SETTINGS']
 # provided by AutoBill.gs itself
 STOP = {'S', 'ME', 'todayStr', 'TODAY'}
 N0 = 'function n0(n){const v=Math.round(+n||0);return (v<0?"-":"")+String(Math.abs(v)).replace(/\\B(?=(\\d{3})+(?!\\d))/g,",")}\n'

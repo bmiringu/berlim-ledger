@@ -552,8 +552,7 @@ table.lrpay{max-width:none}
 <meta property="og:url" content="https://berlim-homes-ltd.web.app/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<style id="skin">
-/* ===== Berlim ledger: working-ledger skin (replaces the earlier layered looks) ===== */
+<style id="skin">/* ===== Berlim ledger: working-ledger skin (replaces the earlier layered looks) ===== */
 :root{
   --navy:#0F1E3A; --navy-2:#1A2C4F; --brass:#B89A5E;
   --canvas:#F2F3F5; --paper:#FFFFFF; --ink:#1B2330; --muted:#5B6474; --faint:#8A92A0;
@@ -1098,7 +1097,12 @@ td .neg,.neg{color:var(--bad)}
 @media (max-width:760px){.ac-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.ac-tabs::-webkit-scrollbar{display:none}.ac-tabs button{white-space:nowrap;flex:none}}
 html nav.tabs{scrollbar-width:thin;scrollbar-color:#2C3F66 transparent}
 html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-track{background:transparent}html nav.tabs::-webkit-scrollbar-thumb{background:#2C3F66;border-radius:3px}
-
+/* notifications: pick-a-record list and highlight */
+.n-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.n-list button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font:inherit;color:inherit}
+.n-list button:hover,.n-list button:focus-visible{border-color:#B89A5E;background:#FBF8F1}
+.n-list b{font-weight:600;color:#0F1E3A}.n-list span{font-size:13px;color:var(--muted)}
+.n-flash{outline:2px solid #B89A5E;outline-offset:4px;border-radius:12px}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -1564,7 +1568,7 @@ function vInvoices(){
     <button class="btn" data-a="rentCheck">Rent check</button><button class="btn" data-a="charge">New invoice (any item)</button><button class="btn gold" data-a="gen">Generate / refresh invoices</button>
     <button class="btn" data-a="penalty">Apply late penalties</button>
     ${downloads?`<button class="btn" data-a="csvInv">Export CSV</button>`:""}</div>
-    <p>${have} tenant${have===1?"":"s"} billed for ${monthLabel(month)}${missing?`, ${missing} still to bill`:""}. Each tenant gets a separate rent invoice, garbage invoice and utility bill. Refreshing rebuilds them from the latest rates and readings and keeps any penalties. Penalties apply to invoices still unpaid after each property's due day and grace days (set under Edit property).</p></div>
+    <p>${have} tenant${have===1?"":"s"} billed for ${monthLabel(month)}${missing?`, <a href="#invoices" data-nk="unbilled" data-m="${month}">${missing} still to bill: see who</a>`:""}. Each tenant gets a separate rent invoice, garbage invoice and utility bill. Refreshing rebuilds them from the latest rates and readings and keeps any penalties. Penalties apply to invoices still unpaid after each property's due day and grace days (set under Edit property).</p></div>
   ${abBar()}
   ${penaltyBar()}
   ${codeChips()}
@@ -5821,26 +5825,47 @@ function smsState(){const st=(S.sms||[]).find(x=>x.id==="_status")||{},c=smsCfg?
   const wk=Date.now()-7*864e5,failed=(S.sms||[]).filter(x=>x.status==="failed"&&new Date(x.createdAt||0).getTime()>wk).length,queued=(S.sms||[]).filter(x=>x.status==="queued").length;
   return {st,on:!!c.on,live,bal,low,isLow:bal!==null&&bal<low,at:st.balanceAt||"",failed,queued}}
 /* everything waiting for someone: shown under the bell, most urgent first */
-function notifItems(){const out=[],add=(n,text,href,tone,ic)=>{if(n>0)out.push({n,text,href,tone:tone||"",ic:ic||""})};
+function notifItems(){const out=[],add=(n,text,href,tone,ic,k)=>{if(n>0)out.push({n,text,href,tone:tone||"",ic:ic||"",k:k||""})};
   try{
     const pend=S.approvals.filter(a=>a.status==="pending"&&(ME.admin||a.by===ME.id)).length+(canApproveTenantSusp()?S.tenants.filter(suspPending).length:0)+(ME.admin?S.properties.filter(propEndPending).length:0);
     add(pend,ME.admin?`${pend} change${pend>1?"s":""} waiting for your approval`:`${pend} of your requests waiting for approval`,"#approvals","warn");
-    if(ME.admin){const reqs=S.accessRequests.filter(r=>!S.staff.some(s=>s.id===r.id)).length;add(reqs,`${reqs} person${reqs>1?"s":""} asking for access to the ledger`,"#admin","warn")}
-    if(ME.admin||can("invoices")){const cur=todayStr.slice(0,7),miss=eligibleTenants(cur).filter(t=>!get("invoices",cur+"_"+t.id)).length;add(miss,`${miss} tenant${miss>1?"s":""} not yet billed for ${monthLabel(cur)}`,"#invoices","warn")}
+    if(ME.admin){const reqs=S.accessRequests.filter(r=>!S.staff.some(s=>s.id===r.id)).length;add(reqs,`${reqs} person${reqs>1?"s":""} asking for access to the ledger`,"#admin","warn","","access")}
+    if(ME.admin||can("invoices")){const cur=todayStr.slice(0,7),miss=eligibleTenants(cur).filter(t=>!get("invoices",cur+"_"+t.id)).length;add(miss,`${miss} tenant${miss>1?"s":""} not yet billed for ${monthLabel(cur)}`,"#invoices","warn","","unbilled")}
     if(canSales()){const due=S.leads.filter(ldDue).length,vt=S.leads.reduce((n,l)=>n+(l.viewings||[]).filter(v=>v.status==="booked"&&v.date===todayStr).length,0);
-      add(due,`${due} lead${due>1?"s":""} to follow up`,"#sales");add(vt,`${vt} viewing${vt>1?"s":""} booked for today`,"#sales")}
+      add(due,`${due} lead${due>1?"s":""} to follow up`,"#sales","","","leads");add(vt,`${vt} viewing${vt>1?"s":""} booked for today`,"#sales","","","viewings")}
     if(canMaint()){const urg=S.maint.filter(x=>M_OPEN.includes(x.status)&&/urgent|high|emergency/i.test(x.priority||"")).length,open=S.maint.filter(x=>M_OPEN.includes(x.status)).length;
-      add(urg,`${urg} urgent repair${urg>1?"s":""} open`,"#maint","bad");if(!urg)add(open,`${open} repair${open>1?"s":""} open`,"#maint");
+      add(urg,`${urg} urgent repair${urg>1?"s":""} open`,"#maint","bad","","urgent");if(!urg)add(open,`${open} repair${open>1?"s":""} open`,"#maint","","","repairs");
       const nd=S.inspections.reduce((n,x)=>n+inOpenPoor(x).length,0),fu=S.inspections.filter(x=>x.followUp&&x.followUp<=todayStr&&!x.followDone).length;
-      add(nd,`${nd} inspection defect${nd>1?"s":""} with no repair job`,"#inspect");add(fu,`${fu} inspection re-check${fu>1?"s":""} due`,"#inspect")}
+      add(nd,`${nd} inspection defect${nd>1?"s":""} with no repair job`,"#inspect","","","defects");add(fu,`${fu} inspection re-check${fu>1?"s":""} due`,"#inspect","","","rechecks")}
     if(ME.admin||can("tenants")||can("landlords")){const in30=ymdL(new Date(Date.now()+30*864e5)),ex=S.tenants.filter(t=>{if(!t.active)return false;const L=leaseInfo(t);return L.end&&L.end>=todayStr&&L.end<=in30}).length;
-      add(ex,`${ex} lease${ex>1?"s":""} ending in the next 30 days`,"#leases")}
+      add(ex,`${ex} lease${ex>1?"s":""} ending in the next 30 days`,"#leases","","","leases")}
     if(ME.admin||can("landlords")){const lm=monthAdd(todayStr.slice(0,7),-1),ns=sortedProps().filter(p=>!propEnded(p,lm)&&S.invoices.some(i=>i.month===lm&&(get("units",i.unitId)||{}).propertyId===p.id)&&!(lrep(p.id,lm)||{}).sentAt).length;
-      add(ns,`${ns} landlord report${ns>1?"s":""} for ${monthLabel(lm)} not yet sent`,"#landlords")}
-    if(ME.admin&&window.FB_BUILD){const s=smsState();if(s.on&&!s.live)add(1,"The SMS sender is not connected: texts are not going out","#admin","bad");
-      if(s.isLow)add(1,`SMS credit is low: ${n0(s.bal)} left`,"#admin","bad");add(s.failed,`${s.failed} SMS failed in the last 7 days`,"#admin","warn")}
+      add(ns,`${ns} landlord report${ns>1?"s":""} for ${monthLabel(lm)} not yet sent`,"#landlords","","","llrep")}
+    if(ME.admin&&window.FB_BUILD){const s=smsState();if(s.on&&!s.live)add(1,"The SMS sender is not connected: texts are not going out","#admin","bad","","sms");
+      if(s.isLow)add(1,`SMS credit is low: ${n0(s.bal)} left`,"#admin","bad","","sms");add(s.failed,`${s.failed} SMS failed in the last 7 days`,"#admin","warn","","smsfail")}
   }catch(e){}
   return out}
+/* where each notification leads: one record opens straight away, several open a short list to pick from */
+let nLast=[];
+function nTargets(k){const lm=monthAdd(todayStr.slice(0,7),-1),T=[],mx=x=>{const {u,p}=mWhere(x);return [p.code,u?unitName(u):""].filter(Boolean).join(" ")};
+  const insp=x=>[(get("properties",x.propertyId)||propOf(get("units",x.unitId))||{}).code,x.unitId?unitName(get("units",x.unitId)):"Common areas"].filter(Boolean).join(" ");
+  if(k==="leads"){T.title="Leads to follow up";S.leads.filter(ldDue).forEach(l=>T.push({t:l.name||l.phone||"Lead",s:"Follow-up due "+fmtDate(l.followUp),open:()=>ldDetail(l.id)}))}
+  else if(k==="viewings"){T.title="Viewings booked for today";S.leads.forEach(l=>(l.viewings||[]).filter(v=>v.status==="booked"&&v.date===todayStr).forEach(v=>T.push({t:l.name||l.phone||"Lead",s:"Viewing today"+(v.time?" at "+v.time:""),open:()=>ldDetail(l.id)})))}
+  else if(k==="urgent"||k==="repairs"){T.title=k==="urgent"?"Urgent repairs":"Open repairs";S.maint.filter(x=>M_OPEN.includes(x.status)&&(k!=="urgent"||/urgent|high|emergency/i.test(x.priority||""))).forEach(x=>T.push({t:[x.no,x.title||"Repair"].filter(Boolean).join(" "),s:[mx(x),x.status,x.priority].filter(Boolean).join(" · "),open:()=>showMaint(x.id)}))}
+  else if(k==="defects"){T.title="Inspection defects with no repair job";S.inspections.filter(x=>inOpenPoor(x).length).forEach(x=>T.push({t:insp(x),s:inOpenPoor(x).length+" defect"+(inOpenPoor(x).length>1?"s":"")+", inspected "+fmtDate(x.date||""),open:()=>formInspect(x.id)}))}
+  else if(k==="rechecks"){T.title="Inspection re-checks due";S.inspections.filter(x=>x.followUp&&x.followUp<=todayStr&&!x.followDone).forEach(x=>T.push({t:insp(x),s:"Re-check due "+fmtDate(x.followUp),open:()=>formInspect(x.id)}))}
+  else if(k==="leases"){T.title="Leases ending in the next 30 days";const in30=ymdL(new Date(Date.now()+30*864e5));S.tenants.filter(t=>{if(!t.active)return false;const L=leaseInfo(t);return L.end&&L.end>=todayStr&&L.end<=in30}).forEach(t=>{const u=get("units",t.unitId);T.push({t:t.name,s:[(propOf(u)||{}).code,u?unitName(u):"","ends "+fmtDate(leaseInfo(t).end)].filter(Boolean).join(" · "),open:()=>showLease(t.id)})})}
+  else if(k==="llrep"){T.title="Landlord reports for "+monthLabel(lm)+" not yet sent";sortedProps().filter(p=>!propEnded(p,lm)&&S.invoices.some(i=>i.month===lm&&(get("units",i.unitId)||{}).propertyId===p.id)&&!(lrep(p.id,lm)||{}).sentAt).forEach(p=>T.push({t:(p.code?p.code+" ":"")+(p.name||""),s:"Report for "+monthLabel(lm),open:()=>{month=lm;filters.code=p.id;go("landlords")}}))}
+  return T}
+function nScroll(txt){const h=[...document.querySelectorAll("#view .card h2, #view h2")].find(x=>x.textContent.trim().startsWith(txt));if(h){const c=h.closest(".card")||h;c.scrollIntoView({behavior:"smooth",block:"start"});c.classList.add("n-flash");setTimeout(()=>c.classList.remove("n-flash"),2200)}}
+function nOpen(k,m){
+  if(k==="unbilled"){if(typeof abUnbilledModal==="function")abUnbilledModal(m||todayStr.slice(0,7));return}
+  if(k==="access")return nScroll("Access requests");
+  if(k==="sms"||k==="smsfail")return nScroll("SMS to tenants");
+  const T=nTargets(k);if(!T.length)return;if(T.length===1)return T[0].open();
+  nLast=T;openModal(esc(T.title),`<ul class="n-list">${T.map((x,i)=>`<li><button type="button" data-a="nPick" data-i="${i}"><b>${esc(x.t)}</b><span>${esc(x.s||"")}</span></button></li>`).join("")}</ul>`,`<button class="btn" data-a="close">Close</button>`)}
+document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("[data-nk]");if(a){const k=a.dataset.nk,m=a.dataset.m;setTimeout(()=>nOpen(k,m),80);return}
+  const b=e.target.closest&&e.target.closest('[data-a="nPick"]');if(b){e.preventDefault();const x=nLast[+b.dataset.i];if(x){closeModal();setTimeout(()=>x.open(),60)}}});
 function msgItems(){if(!(ME.admin||can("tenants")||can("landlords")))return [];return [...(S.portalMsgs||[])].sort((a,b)=>((a.status==="new")===(b.status==="new")?0:a.status==="new"?-1:1)||(b.at||"").localeCompare(a.at||"")).slice(0,8)}
 function tbInitials(){const n=(ME.label||ME.email||"").replace(/@.*/,"").replace(/[._-]+/g," ").trim().split(/\s+/);return ((n[0]||"?")[0]+((n[1]||"")[0]||"")).toUpperCase()}
 function tbGreeting(){const h=new Date().getHours();return h<12?"Good morning":h<17?"Good afternoon":"Good evening"}
@@ -5855,7 +5880,7 @@ function renderTopbar(){const tb=document.getElementById("topbar");if(!tb)return
     ${showMsg?`<div class="tb-pop"><button class="tb-btn" data-tb="msg" aria-haspopup="true" aria-expanded="false" aria-label="Messages from tenants and landlords${mNew?", "+mNew+" new":""}">${TB_ICONS.msg}${mNew?`<b>${mNew>9?"9+":mNew}</b>`:""}</button>
      <div class="tb-panel" data-p="msg" hidden><div class="tb-ph"><strong>Messages</strong><span>${mNew?mNew+" new":"No new messages"}</span></div>${M.length?`<ul>${M.map(m=>{const w=ptWho(m);return `<li><a href="#portal" class="${m.status==="new"?"new":""}"><span class="tb-av">${esc((w.name||"?")[0])}</span><span class="tb-tx"><b>${esc(w.name)}</b><em>${esc(ptTypeLabel(m.type))} · ${esc(ptWhen(m.at))}</em><span>${esc(String(m.text||"").slice(0,90))}</span></span></a></li>`}).join("")}</ul>`:`<p class="tb-empty">Requests from tenants and landlords appear here.</p>`}<a class="tb-foot" href="#portal">Open the portal inbox</a></div></div>`:""}
     <div class="tb-pop"><button class="tb-btn" data-tb="bell" aria-haspopup="true" aria-expanded="false" aria-label="Notifications${N.length?", "+N.length+" waiting":""}">${TB_ICONS.bell}${N.length?`<b class="${N.some(x=>x.tone==="bad")?"bad":""}">${N.length>9?"9+":N.length}</b>`:""}</button>
-     <div class="tb-panel" data-p="bell" hidden><div class="tb-ph"><strong>Notifications</strong><span>${N.length?N.length+" waiting":"All clear"}</span></div>${N.length?`<ul>${N.map(x=>`<li><a href="${x.href}" class="tb-n ${x.tone}"><i></i><span class="tb-tx"><span>${esc(x.text)}</span></span></a></li>`).join("")}</ul>`:`<p class="tb-empty">Nothing is waiting for you.</p>`}</div></div>
+     <div class="tb-panel" data-p="bell" hidden><div class="tb-ph"><strong>Notifications</strong><span>${N.length?N.length+" waiting":"All clear"}</span></div>${N.length?`<ul>${N.map(x=>`<li><a href="${x.href}" class="tb-n ${x.tone}"${x.k?` data-nk="${x.k}"`:""}><i></i><span class="tb-tx"><span>${esc(x.text)}</span></span></a></li>`).join("")}</ul>`:`<p class="tb-empty">Nothing is waiting for you.</p>`}</div></div>
     <div class="tb-pop"><button class="tb-me" data-tb="me" aria-haspopup="true" aria-expanded="false"><span class="tb-av me">${esc(tbInitials())}</span><span class="tb-who"><b>${esc(ME.label||(ME.email||"").split("@")[0])}</b><em>${ME.admin?"Administrator":esc((ROLES[(ME.staff||{}).role]||{}).label||"Team")}</em></span></button>
      <div class="tb-panel tb-menu" data-p="me" hidden><div class="tb-ph"><strong>${esc(ME.email||"")}</strong></div><ul>${ME.admin?`<li><a href="#admin">Team and settings</a></li><li><a href="#accounts">Accounts</a></li>`:""}<li><a href="#approvals">${ME.admin?"Approvals":"My requests"}</a></li>${document.getElementById("fbOut")?`<li><button type="button" data-tb="out">Sign out</button></li>`:""}</ul></div></div></div>`}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-tb]");const panels=[...document.querySelectorAll("#topbar .tb-panel")];
@@ -5901,7 +5926,7 @@ function vExecDash(){
      ${reps.filter(x=>x.r.units).map(x=>{const c=x.r.charges,pd=x.r.tot.paid,pc=c?Math.min(100,Math.round(pd/c*100)):0;return `<tr><td><button class="link" data-a="exProp" data-id="${x.p.id}"><span class="code">${esc(x.p.code)}</span> ${esc(x.p.name)}</button></td><td class="num">${n0(c)}</td><td class="num">${n0(pd)}</td><td><div class="ex-bar"><i style="width:${pc}%" class="${pc<50?"lo":pc<85?"mid":""}"></i></div><span class="ex-pc">${pc}%</span></td><td class="num ${x.r.tot.arrears>0?"neg":""}">${n0(x.r.tot.arrears)}</td><td class="num">${x.r.occ}/${x.r.units}</td></tr>`}).join("")}
      </tbody><tfoot><tr><td>All properties</td><td class="num">${n0(charges)}</td><td class="num">${n0(paid)}</td><td><span class="ex-pc">${pct}%</span></td><td class="num">${n0(arrears)}</td><td class="num">${occ}/${units}</td></tr></tfoot></table></div></div>
     <div class="ex-side">
-     <div class="card ex-att"><div class="ch"><h2>Needs attention</h2><span class="pill ${N.length?"p-warn":"p-good"}">${N.length?N.length+" items":"All clear"}</span></div>${N.length?`<ul>${N.map(x=>`<li><a href="${x.href}" class="tb-n ${x.tone}"><i></i><span>${esc(x.text)}</span></a></li>`).join("")}</ul>`:`<div class="cb"><p class="hint" style="margin:0">Nothing is waiting. Well done.</p></div>`}</div>
+     <div class="card ex-att"><div class="ch"><h2>Needs attention</h2><span class="pill ${N.length?"p-warn":"p-good"}">${N.length?N.length+" items":"All clear"}</span></div>${N.length?`<ul>${N.map(x=>`<li><a href="${x.href}" class="tb-n ${x.tone}"${x.k?` data-nk="${x.k}"`:""}><i></i><span>${esc(x.text)}</span></a></li>`).join("")}</ul>`:`<div class="cb"><p class="hint" style="margin:0">Nothing is waiting. Well done.</p></div>`}</div>
      ${exSmsCard()}
     </div>
    </div>
@@ -5971,6 +5996,26 @@ document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.c
   if(b.dataset.a==="abToggle"){e.preventDefault();if(!ME.admin)return;const on=autoBillOn();
     askConfirm(on?"Switch monthly billing to manual? Bills will then only be created when someone clicks \"Generate / refresh invoices\", and the 8:00 am bill texts stop.":"Make monthly billing automatic? Each month's bills will be created at midnight on the 1st, and tenants who owe will be texted their bill at 8:00 am (if bill texts are on under SMS).",on?"Switch to manual":"Make automatic",
       async()=>{if(await saveSettings({...S.settings,autoBill:!on}))toast(on?"Monthly billing is now manual":"Monthly billing is now automatic")})}});
+/* tenants who should have a bill for month m but have none, and why */
+function abUnbilled(m){const made=S.invoices.some(i=>i.month===m&&!i.adj);
+  return eligibleTenants(m).filter(t=>!get("invoices",m+"_"+t.id)).map(t=>{const u=get("units",t.unitId),p=propOf(u)||{};let why,billable=false;
+    if(!u)why="Their house is not in the records (it may have been deleted or merged). Edit the tenant and choose their house.";
+    else if(!buildLines(t,m).some(l=>CAT_OF[l.kind]==="rent"))why=`The rent for ${[p.code,unitName(u)].filter(Boolean).join(" ")} is KES 0, so there is nothing to bill. Set the house's rent (Properties › the house), then bill them.`;
+    else{billable=true;why=!made?`${monthLabel(m)} bills have not been created yet.`:t.moveIn&&t.moveIn.slice(0,7)===m?`Moves in on ${fmtDate(t.moveIn)}: added after the ${monthLabel(m)} bills were created.`:`Added, or moved to this house, after the ${monthLabel(m)} bills were created.`}
+    return {t,u,p,why,billable}})}
+async function abBillTenants(ids,m){if(!(ME.admin||can("invoices"))){toast("You don't have permission to create bills.");return 0}
+  noReserve={};const objs=ids.flatMap(id=>{const t=get("tenants",id);return t?makeInvoices(t,m):[]}).filter(o=>!get("invoices",o.id));
+  const n=objs.length?await saveMany("invoices",objs):0;toast(n?n+" bill"+(n>1?"s":"")+" created for "+monthLabel(m):"Nothing to bill");return n}
+function abUnbilledModal(m){const L=abUnbilled(m),may=ME.admin||can("invoices"),nb=L.filter(x=>x.billable).length;
+  if(!L.length){closeModal();toast("Every tenant is billed for "+monthLabel(m));return}
+  openModal("Not yet billed for "+esc(monthLabel(m)),`<p style="margin:0 0 10px">${L.length===1?"This tenant has":L.length+" tenants have"} no ${esc(monthLabel(m))} rent bill.</p>
+   <div class="tw"><table><thead><tr><th>Tenant</th><th>House</th><th>Why</th><th></th></tr></thead><tbody>${L.map(x=>`<tr><td><b>${esc(x.t.name||"")}</b>${x.t.phone?`<span class="sub">${esc(x.t.phone)}</span>`:""}</td><td style="white-space:nowrap">${esc([x.p.code,x.u?unitName(x.u):"?"].filter(Boolean).join(" "))}</td><td style="min-width:220px">${esc(x.why)}</td>
+    <td style="white-space:nowrap">${x.billable&&may?`<button class="btn sm primary" data-a="abBill1" data-id="${esc(x.t.id)}" data-m="${m}">Bill now</button> `:""}<button class="btn sm" data-a="abTen" data-id="${esc(x.t.id)}">Open tenant</button></td></tr>`).join("")}</tbody></table></div>`,
+   `<button class="btn" data-a="close">Close</button>${nb>1&&may?`<button class="btn primary" data-a="abBillAll" data-m="${m}">Bill all ${nb} now</button>`:""}`)}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;
+  if(a==="abBill1"||a==="abBillAll"){e.preventDefault();b.disabled=true;const m=b.dataset.m;const ids=a==="abBill1"?[b.dataset.id]:abUnbilled(m).filter(x=>x.billable).map(x=>x.t.id);
+    await abBillTenants(ids,m);setTimeout(()=>abUnbilledModal(m),500)}
+  else if(a==="abTen"){e.preventDefault();const id=b.dataset.id;closeModal();setTimeout(()=>formTenant(id),60)}});
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
