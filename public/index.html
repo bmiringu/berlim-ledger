@@ -1565,6 +1565,7 @@ function vInvoices(){
     <button class="btn" data-a="penalty">Apply late penalties</button>
     ${downloads?`<button class="btn" data-a="csvInv">Export CSV</button>`:""}</div>
     <p>${have} tenant${have===1?"":"s"} billed for ${monthLabel(month)}${missing?`, ${missing} still to bill`:""}. Each tenant gets a separate rent invoice, garbage invoice and utility bill. Refreshing rebuilds them from the latest rates and readings and keeps any penalties. Penalties apply to invoices still unpaid after each property's due day and grace days (set under Edit property).</p></div>
+  ${abBar()}
   ${penaltyBar()}
   ${codeChips()}
   <div class="card"><div class="tw">${list.length?`<table><thead><tr><th>Invoice no.</th><th>Type</th><th>Code</th><th>House</th><th>Tenant</th><th>Due</th><th class="num">Amount</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th></th></tr></thead><tbody>
@@ -3256,7 +3257,8 @@ async function shareLandlordPDF(pid){
 }
 /* ---------- render & routing ---------- */
 /* ===== SMS (Mspace) — texts are queued in the "sms" collection; the Berlim Homes Google Apps Script sends them ===== */
-const SMS_DEFAULTS={on:false,payMsg:true,utilMsg:true,llMsg:true,remind:true,remindAt:"5, 1",late:true,auto:true,
+const SMS_DEFAULTS={on:false,billMsg:true,payMsg:true,utilMsg:true,llMsg:true,remind:true,remindAt:"5, 1",late:true,auto:true,
+  tplBill:"Dear {name},\n{code} House {house}, {month} bill is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
   tplPay:"Dear {name},\n{code} House {house}: payment of KES {amount} received.\n{balanceText}\n\nThank you.\n{company}",
   tplRemind:"Dear {name},\n{code} House {house}, {month} bill is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
   tplLate:"Dear {name},\n{code} House {house}: your balance of KES {balance} was due on {due}.\nPlease pay today.\n\nPaybill {paybill}, Account {account}\n{company} {phone}"};
@@ -3338,7 +3340,7 @@ async function smsOnPayment(p){
 const SMS_KIND_PILL={"Payment received":"p-good","Late notice":"p-bad"};
 function smsCard(){
   if(!window.FB_BUILD)return `<div class="card"><div class="ch"><h2>SMS to tenants</h2></div><div class="cb"><p style="margin:0">Text messages through Mspace work on the Berlim Homes website (berlim-homes-ltd.web.app), not in this Claude copy.</p></div></div>`;
-  const c=smsCfg(),st=get("sms","_status")||{},log=S.sms.filter(x=>x.id!=="_status").sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
+  const c=smsCfg(),st=get("sms","_status")||{},log=S.sms.filter(x=>x.id&&x.id[0]!=="_").sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
   const queued=log.filter(x=>x.status==="queued").length,failed=log.filter(x=>x.status==="failed").length,sched=log.filter(x=>x.status==="scheduled").sort((a,b)=>(a.dueAt||"").localeCompare(b.dueAt||""));
   const live=st.lastRun&&(Date.now()-new Date(st.lastRun).getTime())<15*60*1000;
   const chk=(k,l)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="${k}" ${c[k]?"checked":""}> ${l}</label>`;
@@ -3357,6 +3359,7 @@ function smsCard(){
    ${schedListHTML(sched)}
    <form id="fSms" class="fg">
     <div class="f full">${chk("on","Send texts to tenants")}</div>
+    <div class="f full">${chk("billMsg","Text every tenant who owes their bill for the month on the 1st at 8:00 am, when monthly billing is automatic (this one goes out even if the switch above is off)")}</div>
     <div class="f full">${chk("payMsg","Text the tenant each time a payment is recorded")}</div>
     <div class="f full">${chk("utilMsg","Text the tenant their utility bill (readings and amounts) as soon as readings are saved")}</div>
     <div class="f full">${chk("llMsg","Text the landlord each time a payment to them is recorded, with the amount, method and reference")}</div>
@@ -3364,6 +3367,7 @@ function smsCard(){
     <div class="f"><label for="sm-rd">Send reminders this many days before the due day</label><input id="sm-rd" name="remindAt" value="${esc(c.remindAt??"5, 1")}" placeholder="5, 1"><span class="hint">Separate with commas. "5, 1" = two reminders, 5 days and 1 day before. "7, 3, 0" = three, the last on the due day. Each property uses its own due day.</span></div>
     <div class="f full">${chk("late","Late notice the day after the grace period ends (each property's own dates)")}</div>
     <div class="f full">${chk("auto","Send reminders and late notices automatically when the ledger is opened (once per tenant per month)")}</div>
+    <div class="f full"><label for="sm-tb">Monthly bill message (1st of the month, 8:00 am)</label><textarea id="sm-tb" name="tplBill" rows="7">${esc(c.tplBill||SMS_DEFAULTS.tplBill)}</textarea></div>
     <div class="f full"><label for="sm-tp">Payment received message</label><textarea id="sm-tp" name="tplPay" rows="7">${esc(c.tplPay)}</textarea></div>
     <div class="f full"><label for="sm-tr">Reminder message</label><textarea id="sm-tr" name="tplRemind" rows="7">${esc(c.tplRemind)}</textarea></div>
     <div class="f full"><label for="sm-tl">Late notice message</label><textarea id="sm-tl" name="tplLate" rows="7">${esc(c.tplLate)}</textarea>
@@ -3403,8 +3407,8 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fSms")return;e.preventDefault();const f=new FormData(e.target),c=smsCfg();
-  const sms={...c,remindAt:smsRemindAt({remindAt:f.get("remindAt")}).join(", "),tplPay:String(f.get("tplPay")||"").trim(),tplRemind:String(f.get("tplRemind")||"").trim(),tplLate:String(f.get("tplLate")||"").trim()};
-  ["on","payMsg","utilMsg","llMsg","remind","late","auto"].forEach(k=>sms[k]=f.get(k)==="on");
+  const sms={...c,remindAt:smsRemindAt({remindAt:f.get("remindAt")}).join(", "),tplBill:String(f.get("tplBill")||"").trim()||SMS_DEFAULTS.tplBill,tplPay:String(f.get("tplPay")||"").trim(),tplRemind:String(f.get("tplRemind")||"").trim(),tplLate:String(f.get("tplLate")||"").trim()};
+  ["on","billMsg","payMsg","utilMsg","llMsg","remind","late","auto"].forEach(k=>sms[k]=f.get(k)==="on");
   if(await saveSettings({...S.settings,sms})){document.getElementById("smsMsg").textContent="Saved";toast("SMS settings saved")}
 },true);
 
@@ -5220,7 +5224,6 @@ async function ptSubmit(e){
     if(PT.P.method==="phone"&&!/^\d{6,}$/.test(d.nw)){er.textContent="A PIN is numbers only, at least 6 digits.";return}
     try{await PT.api.changePin(d.cur,d.nw);e.target.reset();toast(PT.P.method==="phone"?"PIN changed":"Password changed")}
     catch(x){const c=String((x&&x.code)||"");er.textContent=/wrong-password|invalid-credential|invalid-login/.test(c)?"The current "+(PT.P.method==="phone"?"PIN":"password")+" is wrong.":/too-many/.test(c)?"Too many tries. Wait a few minutes.":"Couldn't change it just now. Try again."}}}
-
 /* ===== Stage 4: leads, listings, viewings and sales (CRM) =====
    leads: anyone who might become a tenant, buyer, managed landlord or seller, with follow-ups, notes, viewings and (for sales) the deal.
    listings: houses to let (usually a vacant house) and property for sale, with a ready-to-share advert. */
@@ -5456,7 +5459,6 @@ document.addEventListener("change",e=>{const a=e.target.dataset&&e.target.datase
 document.addEventListener("input",e=>{if(e.target.id!=="slQ")return;filters.slQ=e.target.value;clearTimeout(window.__slQ);window.__slQ=setTimeout(()=>{render();const q=document.getElementById("slQ");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},250)});
 function salesAlert(){if(!canSales())return "";const due=S.leads.filter(ldDue).length,vt=S.leads.reduce((n,l)=>n+(l.viewings||[]).filter(v=>v.status==="booked"&&v.date===todayStr).length,0);if(!due&&!vt)return "";
   return `<div class="banner" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 14px"><span style="flex:1;min-width:200px">${[due?`${due} lead${due>1?"s":""} to follow up today`:"",vt?`${vt} viewing${vt>1?"s":""} booked for today`:""].filter(Boolean).join(". ")}.</span><a class="btn sm" href="#sales">Open sales and lettings</a></div>`}
-
 /* ===== Stage 5a: property inspections =====
    inspections: move-in, routine, move-out, pre-letting, safety, common-area and structural checks, done on a phone,
    with a condition for each item, defects turned into repair jobs, a signature and a printable report. */
@@ -5569,7 +5571,6 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(!b
   else if(a==="inFu"){const x=get("inspections",id);if(x)save("inspections",{...x,followDone:todayStr}).then(ok=>ok&&toast("Re-check recorded"))}
   else if(a==="ldPayout")formLdPayout(id)});
 document.addEventListener("change",e=>{const a=e.target.dataset&&e.target.dataset.a;if(a==="inCode"){filters.inCode=e.target.value;render()}else if(a==="inKind"){filters.inKind=e.target.value;render()}});
-
 /* ===== Accounts: double-entry books built from the ledger's own records =====
    Every record that moves money or changes who it belongs to becomes a balanced journal entry (debits = credits):
    tenant bills, payments, landlord report deductions, remittances, office expenses, service-charge spending, deposit refunds,
@@ -5811,7 +5812,6 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(!b
 document.addEventListener("change",e=>{const a=e.target.dataset&&e.target.dataset.a;if(a==="acAcct"){filters.acAcct=e.target.value;render()}else if(a==="acCat"){filters.acCat=e.target.value;render()}else if(a==="acSrc"){filters.acSrc=e.target.value;render()}else if(a==="acLedSel"){filters.acLed=e.target.value;render()}});
 document.addEventListener("input",e=>{if(e.target.id!=="acQ")return;filters.acQ=e.target.value;clearTimeout(window.__acQ);window.__acQ=setTimeout(()=>{render();const q=document.getElementById("acQ");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},300)});
 document.addEventListener("submit",async e=>{if(e.target.id!=="fRec")return;e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),a=e.target.dataset.acct;const R={...(S.settings.glRecon||{}),[a]:{date:d.date,bal:+d.bal}};if(await saveSettings({...S.settings,glRecon:R}))toast("Compared")});
-
 /* ===== Executive layer: top bar (messages, notifications, account), SMS credit, executive dashboard ===== */
 const TB_ICONS={
   msg:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2zm0 2v11.2L7.2 14H20V6zm3 3h10v2H7zm0-3h10v2H7z" transform="translate(0 1)"/></svg>',
@@ -5865,7 +5865,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-tb]");cons
 document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll("#topbar .tb-panel").forEach(p=>{p.hidden=true})});
 
 /* ---------- executive dashboard (administrators, all properties) ---------- */
-function smsCard(){if(!window.FB_BUILD)return "";const s=smsState();
+function exSmsCard(){if(!window.FB_BUILD)return "";const s=smsState();
   return `<div class="card ex-sms"><div class="ch"><h2>SMS</h2><span class="pill ${s.on&&s.live?"p-good":s.on?"p-bad":"p-mute"}">${!s.on?"Turned off":s.live?"Sender connected":"Sender not connected"}</span></div><div class="cb">
    <div class="ex-smsbal ${s.isLow?"low":""}"><span>Credit left</span><b>${s.bal===null?"Not known yet":n0(s.bal)}</b><em>${s.at?"Checked "+esc(ptWhen(s.at)):"Waiting for the sender to report"}${s.isLow?" · low":""}</em></div>
    <div class="ex-smsrow"><span>${s.queued} waiting to send</span><span class="${s.failed?"neg":""}">${s.failed} failed this week</span></div>
@@ -5902,7 +5902,7 @@ function vExecDash(){
      </tbody><tfoot><tr><td>All properties</td><td class="num">${n0(charges)}</td><td class="num">${n0(paid)}</td><td><span class="ex-pc">${pct}%</span></td><td class="num">${n0(arrears)}</td><td class="num">${occ}/${units}</td></tr></tfoot></table></div></div>
     <div class="ex-side">
      <div class="card ex-att"><div class="ch"><h2>Needs attention</h2><span class="pill ${N.length?"p-warn":"p-good"}">${N.length?N.length+" items":"All clear"}</span></div>${N.length?`<ul>${N.map(x=>`<li><a href="${x.href}" class="tb-n ${x.tone}"><i></i><span>${esc(x.text)}</span></a></li>`).join("")}</ul>`:`<div class="cb"><p class="hint" style="margin:0">Nothing is waiting. Well done.</p></div>`}</div>
-     ${smsCard()}
+     ${exSmsCard()}
     </div>
    </div>
    <div class="ex-grid">
@@ -5922,7 +5922,55 @@ function vExecDash(){
 document.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(!b||document.body.classList.contains("portal-mode"))return;
   if(b.dataset.a==="exProp"){e.preventDefault();filters.code=b.dataset.id;render();window.scrollTo(0,0)}
   else if(b.dataset.a==="smsBalNow"){e.preventDefault();smsPoke();toast("Asked the SMS sender for the latest credit. It updates within a minute or two.")}});
-
+/* ===== Stage 6: automatic monthly billing =====
+   The SMS sender's Apps Script (sms-sender/AutoBill.gs) creates each month's bills at midnight on the 1st
+   and texts every tenant their bill at 8:00 am, on Google's servers, with nobody needing to open the ledger.
+   abNewInvoices and abBillSmsDocs are copied into AutoBill.gs when it is built (tools/build-autobill.py), so
+   the server bills exactly the way the "Generate / refresh invoices" button does.
+   If the server has not run (for example Google was down), the ledger does the same work itself the next
+   time someone who can manage invoices opens it: bills from 1:00 am on the 1st, texts from 8:30 am up to the 3rd. */
+const autoBillOn=()=>S.settings.autoBill!==false;
+/* bills for month m that do not exist yet, for every tenant who should be billed (existing bills are left as they are) */
+function abNewInvoices(m){noReserve={};return eligibleTenants(m).flatMap(t=>makeInvoices(t,m)).filter(o=>!get("invoices",o.id))}
+/* one text per tenant with this month's bill: tenants who owe something, have a valid phone and have not had it yet */
+function abBillSmsDocs(m){const c=smsCfg(),out=[];
+  for(const t of S.tenants){
+    if(!t.active||t.noSms||suspOn(t)||!smsPhone(t.phone))continue;
+    const invs=S.invoices.filter(i=>i.tenantId===t.id&&i.month===m&&!i.adj&&!i.reversed);if(!invs.length)continue;
+    const id="bill-"+m+"-"+t.id;if(get("sms",id))continue;
+    const b=tenBal(t);if(b<=0)continue;
+    const due=(invs.find(i=>catOf(i)==="rent")||invs[0]).dueDate;
+    out.push(smsDoc(id,t,smsFill(c.tplBill||SMS_DEFAULTS.tplBill,smsVars(t,{balance:n0(b),due:fmtDate(due),month:monthLabel(m),items:itemsFor(t,m)})),"Monthly bill"));
+  }
+  return out}
+const abState=()=>get("sms","_billing")||{};
+async function abStatus(x){try{await db.collection("sms").doc("_billing").set({...abState(),...x,status:"billing",kind:"billing"})}catch(e){}}
+const abWhen=s=>s?fmtDate(s.slice(0,10))+", "+new Date(s).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):"";
+function abBar(){if(!(ME.admin||can("invoices")))return "";const on=autoBillOn(),st=abState(),c=smsCfg(),txt=c.billMsg!==false;
+  const last=st.billMonth?`Last run: ${monthLabel(st.billMonth)} bills on ${abWhen(st.billAt)}, ${st.billCount||0} created${st.billBy==="ledger"?" (by the ledger)":""}.`:"";
+  const lastS=st.smsMonth?` Bill texts for ${monthLabel(st.smsMonth)}: ${st.smsCount||0} sent ${abWhen(st.smsAt)}.`:"";
+  return `<div class="card"><div class="cb row" style="gap:10px;align-items:center;flex-wrap:wrap"><strong>Monthly billing:</strong> ${on?`<span class="pill p-good">Automatic</span> each month's bills are created at midnight on the 1st${txt&&window.FB_BUILD?" and every tenant who owes is texted their bill at 8:00 am":""}.`:`<span class="pill p-mute">Manual</span> use "Generate / refresh invoices" each month.`}
+   ${ME.admin?`<button class="btn sm" data-a="abToggle">${on?"Switch to manual":"Make automatic"}</button>`:""}${st.error?` <span class="pill p-bad" title="${esc(st.error)}">Last run had a problem</span>`:""}<span class="sub" style="width:100%">${esc(last+lastS)}</span></div></div>`}
+/* fallback: do what the server should have done */
+let abDone=false;
+async function abFallback(){
+  if(abDone||!window.FB_BUILD||mode!=="cloud"||readOnly||!(ME.admin||can("invoices"))||!autoBillOn())return;abDone=true;
+  const m=todayStr.slice(0,7),day=+todayStr.slice(8,10),now=new Date(),h=now.getHours()+now.getMinutes()/60;let st=abState();
+  if(st.billMonth!==m&&(day>1||h>=1)){
+    const objs=abNewInvoices(m);let n=0;if(objs.length)n=await saveMany("invoices",objs);
+    await abStatus({billMonth:m,billAt:new Date().toISOString(),billCount:n,billBy:"ledger",error:""});st=abState();
+    if(n)toast(n+" bill"+(n>1?"s":"")+" created for "+monthLabel(m)+" (automatic monthly billing)");
+  }
+  const c=smsCfg();
+  if(smsReady()&&c.billMsg!==false&&st.smsMonth!==m&&day<=3&&(day>1||h>=8.5)&&S.invoices.some(i=>i.month===m)){
+    const docs=abBillSmsDocs(m);const n=docs.length?await smsQueue(docs):0;
+    await abStatus({smsMonth:m,smsAt:new Date().toISOString(),smsCount:n,smsBy:"ledger"});
+    if(n)toast(n+" bill text"+(n>1?"s":"")+" queued for "+monthLabel(m))}
+}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;
+  if(b.dataset.a==="abToggle"){e.preventDefault();if(!ME.admin)return;const on=autoBillOn();
+    askConfirm(on?"Switch monthly billing to manual? Bills will then only be created when someone clicks \"Generate / refresh invoices\", and the 8:00 am bill texts stop.":"Make monthly billing automatic? Each month's bills will be created at midnight on the 1st, and tenants who owe will be texted their bill at 8:00 am (if bill texts are on under SMS).",on?"Switch to manual":"Make automatic",
+      async()=>{if(await saveSettings({...S.settings,autoBill:!on}))toast(on?"Monthly billing is now manual":"Monthly billing is now automatic")})}});
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
@@ -5999,7 +6047,7 @@ loadImportFile();
   await identify(user);
   const slow=setTimeout(()=>setStatus("demo","Records may be out of date, still connecting"),10000);
   const fresh=new Set();
-  const settle=()=>{if(fresh.size>=COLS.length+1){clearTimeout(slow);try{bootHide()}catch(e){}setStatus("ok",readOnly?"Saved records, view only":"Saved records, synced");setTimeout(autoHistory,1500);setTimeout(()=>smsAuto().catch(()=>{}),4000);setTimeout(()=>applyDueChanges().catch(()=>{}),2500);setTimeout(()=>fixMovedOut().catch(()=>{}),3500);setTimeout(()=>autoPenalties().catch(()=>{}),5000);ptReady=true;setTimeout(()=>portalSync().catch(()=>{}),9000)}};
+  const settle=()=>{if(fresh.size>=COLS.length+1){clearTimeout(slow);try{bootHide()}catch(e){}setStatus("ok",readOnly?"Saved records, view only":"Saved records, synced");setTimeout(autoHistory,1500);setTimeout(()=>smsAuto().catch(()=>{}),4000);setTimeout(()=>applyDueChanges().catch(()=>{}),2500);setTimeout(()=>fixMovedOut().catch(()=>{}),3500);setTimeout(()=>autoPenalties().catch(()=>{}),5000);setTimeout(()=>abFallback().catch(()=>{}),7000);ptReady=true;setTimeout(()=>portalSync().catch(()=>{}),9000)}};
   bootShow();
   COLS.forEach(col=>{db.collection(col).onSnapshot(snap=>{const prevSig=col==="sms"?smsSig():"";S[col]=snap.docs.map(d=>({...d.data(),id:d.id}));DV++;
       /* the SMS sender updates its status record every minute: don't redraw the page for that unless the SMS screen is open */
