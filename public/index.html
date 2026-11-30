@@ -1303,7 +1303,8 @@ function makeInvoices(t,m,only){
   }
   return out;
 }
-function eligibleTenants(m){return S.tenants.filter(t=>t.active&&(!t.moveIn||t.moveIn<=lastDay(m))&&(!t.billFrom||t.billFrom<=m)&&!(suspOn(t)&&t.susp.stopBilling)&&!propEnded(propOf(get("units",t.unitId)),m))}
+/* who is billed for month m: active tenants who have moved in, are not suspended and had not moved out by the 1st (vacant houses have no tenant, so are never billed) */
+function eligibleTenants(m){return S.tenants.filter(t=>t.active&&(!t.moveIn||t.moveIn<=lastDay(m))&&(!t.billFrom||t.billFrom<=m)&&!suspOn(t)&&!(t.moveOut&&t.moveOut<=m+"-01")&&!propEnded(propOf(get("units",t.unitId)),m))}
 function penaltyFor(i){const p=cfg(propOf(get("units",i.unitId)));if(+p.penaltyFlat>0)return {amt:+p.penaltyFlat,label:"Late payment penalty"};const rent=(i.lines.find(l=>l.kind==="rent")||i.lines[0]||{}).amount||0;const pct=p.penaltyPct!==""&&p.penaltyPct!=null?+p.penaltyPct:(+S.settings.penaltyPct||0);return {amt:Math.round(rent*pct/100),label:`Late payment penalty (${pct}% of rent)`}}
 
 /* ---------- monthly property report, laid out like the Excel sheets ---------- */
@@ -2709,7 +2710,7 @@ function wireMoveInBill(){
       <td class="num"><input type="number" min="0" step="any" class="mv-a" value="${amt||""}" placeholder="0" aria-label="Amount"></td></tr>`).join("")}
       <tr><td></td><td><strong>Total to invoice</strong></td><td class="num tot" id="mv-t">0</td></tr></tbody></table>
      <div class="opts"><label class="ck">Deposit on landlord report <select id="mv-dll" class="inline"><option value="yes" ${depDefaultLL(p)?"selected":""}>Include (commission ${depPct(p)}%)</option><option value="no" ${depDefaultLL(p)?"":"selected"}>Exclude (Berlim Homes holds it)</option></select></label><label class="ck"><input type="checkbox" id="mv-pr"> Prorate rent from the move-in date</label><label class="ck">Due date <input type="date" id="mv-due" class="inline" value="${due}"></label>
-      <span class="sub" style="flex-basis:100%">Deposit and rent go on the rent invoice, garbage on its own invoice, water, electricity and service charge on the utility bill. Monthly billing continues from ${monthLabel(monthAdd(m,1))}.</span></div></div>`;
+      <span class="sub" style="flex-basis:100%">Deposit and rent go on the rent invoice, garbage on its own invoice, water, electricity and service charge on the utility bill. Monthly billing continues from ${monthLabel(monthAdd(m,1))}.${(()=>{const mr=mvReportMonth(u.id,m);return mr!==m?` <b>The ${monthLabel(m)} landlord report for ${esc((p||{}).code||"this property")} was already sent, so these move-in bills will go on the ${monthLabel(mr)} report instead.</b>`:""})()}</span></div></div>`;
     sum()};
   const sum=()=>{let t=0;box.querySelectorAll("#mvTbl tr[data-k]").forEach(tr=>{const c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(c.checked)t+=a});const el=document.getElementById("mv-t");if(el)el.textContent="KES "+n0(t)};
   box.addEventListener("input",e=>{if(e.target.classList.contains("mv-a")){const c=e.target.closest("tr").querySelector(".mv-c");if(+e.target.value>0)c.checked=true}sum()});
@@ -2723,7 +2724,7 @@ function wireMoveInBill(){
 }
 function moveInInvoices(t){
   const box=document.getElementById("mvBill");if(!box||!document.getElementById("mv-on")||!document.getElementById("mv-on").checked)return [];
-  const m=(t.moveIn||todayStr).slice(0,7),due=document.getElementById("mv-due").value||dueDateFor(m,propOf(get("units",t.unitId)));
+  const m0=(t.moveIn||todayStr).slice(0,7),m=mvReportMonth(t.unitId,m0),late=m!==m0,due=document.getElementById("mv-due").value||dueDateFor(m0,propOf(get("units",t.unitId)));
   const by={};
   for(const tr of box.querySelectorAll("#mvTbl tr[data-k]")){const k=tr.dataset.k,c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(!c.checked||a<=0)continue;
     let desc=k==="other"?(tr.querySelector(".mv-d").value||"").trim():tr.querySelector("span").textContent.replace(/ \(metered.*\)$/,"");
@@ -2731,8 +2732,8 @@ function moveInInvoices(t){
     const cat=CAT_OF[k]||"rent",ln={desc,qty:1,rate:a,amount:Math.round(a),kind:k};if(k==="deposit"){const dl=document.getElementById("mv-dll");ln.toLandlord=!dl||dl.value==="yes"}(by[cat]=by[cat]||[]).push(ln)}
   noReserve={};const out=[];
   for(const [cat,info] of Object.entries(CATS)){const lines=by[cat];if(!lines)continue;
-    out.push({id:m+"_"+t.id+info.suf,cat,no:nextNo(info.pre),tenantId:t.id,unitId:t.unitId,month:m,issueDate:t.moveIn||todayStr,dueDate:due,lines,total:lines.reduce((s,l)=>s+l.amount,0),locked:true,moveInBill:true})}
-  if(out.length)t.billFrom=monthAdd(m,1);
+    out.push({id:m+"_"+t.id+info.suf+(late?"_mi":""),cat,no:nextNo(info.pre),tenantId:t.id,unitId:t.unitId,month:m,issueDate:t.moveIn||todayStr,dueDate:due,lines,total:lines.reduce((s,l)=>s+l.amount,0),locked:true,moveInBill:true,...(late?{movedFrom:m0}:{})})}
+  if(out.length)t.billFrom=monthAdd(m0,1);
   return out;
 }
 
@@ -3012,7 +3013,7 @@ function vLandlordAccount(pid){
    ${Lp?`<button class="btn" data-a="landlord" data-id="${Lp.id}">Landlord profile</button><button class="btn" data-a="agreement" data-id="${Lp.id}">Agreement</button>`:`<button class="btn" data-a="landlord" data-prop="${pid}">Add landlord profile</button>`}
    <button class="btn" data-a="llNote" data-id="${pid}">Notes and prepared by</button><button class="btn ${L.rep.sentAt?"":"gold"}" data-a="llSent" data-id="${pid}">${L.rep.sentAt?"Sent "+fmtDate(L.rep.sentAt):"Mark report as sent"}</button><button class="btn" data-a="lded" data-prop="${pid}">Add deduction</button><button class="btn gold" data-a="llIssue" data-id="${pid}">${L.inv?"Reissue":"Issue"} commission invoice</button><button class="btn primary" data-a="remit" data-prop="${pid}">Record amount forwarded</button></div>
    <p>${esc(p.landlord||"Landlord not named")}${p.landlordPhone?" · "+esc(p.landlordPhone):""}${p.landlordPay?" · Pay to "+esc(p.landlordPay):""}${!p.landlordPhone?` · <button class="link" data-a="prop" data-id="${pid}">Add the landlord's phone</button> to send reports on WhatsApp`:""}</p></div>
-  ${llPartBar(pid)}${llSeg()}${propSearch("ll")}
+  ${llLateCard(pid,month)}${llPartBar(pid)}${llSeg()}${propSearch("ll")}
   <div class="tiles"><div class="tile"><span class="k">Total collection</span><span class="v">${n0(L.total)}</span><span class="s">Received in ${monthShort(month)}</span></div>
    <div class="tile"><span class="k">Total deductions</span><span class="v">${n0(L.totalDed)}</span><span class="s">Commission ${n0(L.fees)}${L.inv?", invoice "+esc(L.inv.no):""}</span></div>
    <div class="tile"><span class="k">To forward landlord</span><span class="v">${n0(L.forward)}</span><span class="s">For ${monthShort(month)}</span></div>
@@ -3889,12 +3890,12 @@ function formSuspend(tid){
    <form id="fSu" class="fg"><div class="f"><label for="su-r">Reason</label><select id="su-r" name="reason" required><option value="">Choose a reason</option>${SUSP_REASONS.map(r=>`<option>${r}</option>`).join("")}</select></div>
    <div class="f"><label for="su-d">Expected move-out date</label><input id="su-d" name="until" type="date" value="${iso(new Date(Date.now()+30*864e5))}"></div>
    <div class="f full"><label for="su-n">Notes for verification</label><input id="su-n" name="note" placeholder="e.g. Inspection booked 12 Nov, keys with caretaker"></div>
-   <div class="f full"><label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="stopBilling"> Stop new monthly invoices while suspended</label><span class="hint">Leave unticked if the tenant is still in the house and should keep paying rent.</span></div>
+   <div class="f full"><span class="hint">Monthly bills stop while the tenant is suspended, and they no longer show as "not yet billed". Bills already issued stay as they are.</span></div>
    <div class="err full" id="suErr"></div></form>`,
    `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fSu" type="submit">${canApproveTenantSusp()?"Suspend now":"Request suspension"}</button>`);
   document.getElementById("fSu").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.reason){document.getElementById("suErr").textContent="Choose a reason.";return}
     const now=new Date().toISOString(),ok=canApproveTenantSusp();
-    const susp={status:ok?"approved":"pending",reason:d.reason,note:(d.note||"").trim(),until:d.until||"",stopBilling:d.stopBilling==="on",requestedBy:ME.id||"",requestedAt:now,...(ok?{approvedBy:ME.id||"",approvedAt:now}:{})};
+    const susp={status:ok?"approved":"pending",reason:d.reason,note:(d.note||"").trim(),until:d.until||"",stopBilling:true,requestedBy:ME.id||"",requestedAt:now,...(ok?{approvedBy:ME.id||"",approvedAt:now}:{})};
     if(await patchDoc("tenants",{...t,susp})){closeModal();toast(ok?t.name+" suspended. You can now move them out after verification.":"Suspension request sent for approval")}};
 }
 function formEndService(kind,id){
@@ -5855,7 +5856,7 @@ function nTargets(k){const lm=monthAdd(todayStr.slice(0,7),-1),T=[],mx=x=>{const
   else if(k==="defects"){T.title="Inspection defects with no repair job";S.inspections.filter(x=>inOpenPoor(x).length).forEach(x=>T.push({t:insp(x),s:inOpenPoor(x).length+" defect"+(inOpenPoor(x).length>1?"s":"")+", inspected "+fmtDate(x.date||""),open:()=>formInspect(x.id)}))}
   else if(k==="rechecks"){T.title="Inspection re-checks due";S.inspections.filter(x=>x.followUp&&x.followUp<=todayStr&&!x.followDone).forEach(x=>T.push({t:insp(x),s:"Re-check due "+fmtDate(x.followUp),open:()=>formInspect(x.id)}))}
   else if(k==="leases"){T.title="Leases ending in the next 30 days";const in30=ymdL(new Date(Date.now()+30*864e5));S.tenants.filter(t=>{if(!t.active)return false;const L=leaseInfo(t);return L.end&&L.end>=todayStr&&L.end<=in30}).forEach(t=>{const u=get("units",t.unitId);T.push({t:t.name,s:[(propOf(u)||{}).code,u?unitName(u):"","ends "+fmtDate(leaseInfo(t).end)].filter(Boolean).join(" · "),open:()=>showLease(t.id)})})}
-  else if(k==="llrep"){T.title="Landlord reports for "+monthLabel(lm)+" not yet sent";sortedProps().filter(p=>!propEnded(p,lm)&&S.invoices.some(i=>i.month===lm&&(get("units",i.unitId)||{}).propertyId===p.id)&&!(lrep(p.id,lm)||{}).sentAt).forEach(p=>T.push({t:(p.code?p.code+" ":"")+(p.name||""),s:"Report for "+monthLabel(lm),open:()=>{month=lm;filters.code=p.id;go("landlords")}}))}
+  else if(k==="llrep"){T.title="Landlord reports for "+monthLabel(lm)+" not yet sent";sortedProps().filter(p=>!propEnded(p,lm)&&S.invoices.some(i=>i.month===lm&&(get("units",i.unitId)||{}).propertyId===p.id)&&!(lrep(p.id,lm)||{}).sentAt).forEach(p=>T.push({t:(p.code?p.code+" ":"")+(p.name||""),s:"Report for "+monthLabel(lm),open:()=>{month=lm;filters.llProp=p.id;go("landlords")}}))}
   return T}
 function nScroll(txt){const h=[...document.querySelectorAll("#view .card h2, #view h2")].find(x=>x.textContent.trim().startsWith(txt));if(h){const c=h.closest(".card")||h;c.scrollIntoView({behavior:"smooth",block:"start"});c.classList.add("n-flash");setTimeout(()=>c.classList.remove("n-flash"),2200)}}
 function nOpen(k,m){
@@ -6016,6 +6017,25 @@ document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.c
   if(a==="abBill1"||a==="abBillAll"){e.preventDefault();b.disabled=true;const m=b.dataset.m;const ids=a==="abBill1"?[b.dataset.id]:abUnbilled(m).filter(x=>x.billable).map(x=>x.t.id);
     await abBillTenants(ids,m);setTimeout(()=>abUnbilledModal(m),500)}
   else if(a==="abTen"){e.preventDefault();const id=b.dataset.id;closeModal();setTimeout(()=>formTenant(id),60)}});
+/* ===== move-in bills and landlord reports =====
+   A move-in bill belongs on the report for the move-in month. When that report was already sent (the tenant was
+   recorded late), it goes on the next report that has not been sent, so the landlord sees the deposit and rent. */
+function mvReportMonth(unitId,m0){const pid=(propOf(get("units",unitId))||{}).id,cur=todayStr.slice(0,7);let m=m0;while(pid&&m<cur&&(lrep(pid,m)||{}).sentAt)m=monthAdd(m,1);return m}
+/* move-in bills issued after their month's report had been sent (recorded before this rule existed) */
+function llLateBills(pid,m){return S.invoices.filter(i=>{if(!i.moveInBill||i.reversed||i.movedTo||i.month>=m)return false;if((get("units",i.unitId)||{}).propertyId!==pid)return false;const r=lrep(pid,i.month)||{};return !!r.sentAt&&(i.issueDate||"")>r.sentAt})}
+function llLateCard(pid,m){if(!(ME.admin||can("landlords")))return "";if((lrep(pid,m)||{}).sentAt)return "";const xs=llLateBills(pid,m);if(!xs.length)return "";
+  return `<div class="card"><div class="ch"><h2>Added after an earlier report was sent</h2><span class="pill p-warn">${xs.length} not on any report</span></div><div class="cb"><p style="margin:0 0 10px">These move-in bills belong to months whose landlord report had already been sent, so the landlord never saw them. Move them onto this ${esc(monthLabel(m))} report.</p>
+   <div class="tw"><table><thead><tr><th>Tenant</th><th>House</th><th>Bill</th><th class="num">Deposit</th><th class="num">Total</th><th></th></tr></thead><tbody>${xs.map(i=>{const t=get("tenants",i.tenantId)||{},dep=(i.lines||[]).filter(l=>l.kind==="deposit"&&!l.rev).reduce((s,l)=>s+(+l.amount||0),0);
+    return `<tr><td><b>${esc(t.name||"")}</b><span class="sub">Moved in ${fmtDate(t.moveIn||i.issueDate)}</span></td><td>${esc(unitName(get("units",i.unitId)))}</td><td>${esc(i.no)}<span class="sub">${esc(monthLabel(i.month))} report sent ${fmtDate((lrep(pid,i.month)||{}).sentAt||"")}</span></td><td class="num">${dep?n0(dep):"-"}</td><td class="num">${n0(i.total)}</td>
+     <td><button class="btn sm primary" data-a="llMoveLate" data-id="${esc(i.id)}" data-m="${m}">Move to ${esc(monthShort(m))} report</button></td></tr>`}).join("")}</tbody></table></div></div></div>`}
+async function llMoveLate(id,m){const i=get("invoices",id);if(!i)return;const t=get("tenants",i.tenantId)||{},info=CATS[i.cat]||CATS[catOf(i)]||CATS.rent,nid=m+"_"+i.tenantId+info.suf+"_mi";
+  if(get("invoices",nid)){toast("This bill was already moved");return}noReserve={};
+  const lines=(i.lines||[]).map(l=>({...l,desc:l.kind==="deposit"||/\d{4}/.test(l.desc||"")?l.desc:(l.desc||"")+" ("+monthLabel(i.month)+")"}));
+  const n={...i,id:nid,month:m,no:nextNo(info.pre),lines,movedFrom:i.month,movedFromId:i.id};delete n.reversed;delete n.reversedAt;delete n.reverseReason;
+  const old={...i,reversed:true,reversedAt:todayStr,reverseReason:`Moved to the ${monthLabel(m)} landlord report as ${n.no}: the ${monthLabel(i.month)} report had already been sent`,movedTo:nid};
+  if(await submit("invoices",`Move ${i.no} (${t.name||""}) to the ${monthLabel(m)} landlord report`,[{op:"set",col:"invoices",obj:old},{op:"set",col:"invoices",obj:n}],"invoices"))toast(`${i.no} moved to the ${monthLabel(m)} report as ${n.no}`)}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="llMoveLate"]');if(!b)return;e.preventDefault();const i=get("invoices",b.dataset.id),m=b.dataset.m;if(!i)return;
+  askConfirm(`Move ${esc(i.no)} (KES ${n0(i.total)}) from ${esc(monthLabel(i.month))} to the ${esc(monthLabel(m))} landlord report? The ${esc(monthLabel(i.month))} copy is cancelled and a new bill is issued for ${esc(monthLabel(m))} with the same lines, so the tenant's balance does not change.`,"Move bill",()=>llMoveLate(i.id,m))});
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
