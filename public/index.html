@@ -1742,7 +1742,9 @@ function formTenant(id,unitId){
     const pays=moveInPayments(obj);if(pays===null)return;
     const smsBoxOn=document.getElementById("mvSms-on"),smsTxt=smsBoxOn&&smsBoxOn.checked&&smsPhone(obj.phone)&&!obj.noSms?(document.getElementById("mvSms-tx").value||"").trim():"";
     const tot=bills.reduce((s,b)=>s+b.total,0),paid=pays.reduce((s,x)=>s+x.amount,0);
-    const r=await submit("tenants","New tenant "+obj.name+(bills.length?", "+bills.length+" move-in bill"+(bills.length>1?"s":"")+" "+kes(tot):"")+(pays.length?", paid "+kes(paid):""),[{op:"set",col:"tenants",obj},...bills.map(b=>({op:"set",col:"invoices",obj:b,renum:b.no.slice(0,4)})),...pays.map(x=>({op:"set",col:"payments",obj:x,renum:"RCPT"}))],"tenants");
+    const dcp=document.getElementById("mv-dcp"),dcv=document.getElementById("mv-dc"),P0=propOf(get("units",obj.unitId)),newRate=dcp&&dcp.checked&&P0&&dcv&&dcv.value!==""&&+dcv.value!==depPct(P0)?+dcv.value:null;
+    const propOps=newRate===null?[]:[{op:"set",col:"properties",obj:{...P0,depositCommPct:newRate}},...depStampOps(P0.id,depPct(P0))];
+    const r=await submit("tenants","New tenant "+obj.name+(bills.length?", "+bills.length+" move-in bill"+(bills.length>1?"s":"")+" "+kes(tot):"")+(pays.length?", paid "+kes(paid):"")+(newRate===null?"":`, ${P0.code} deposit commission now ${newRate}%`),[...propOps,{op:"set",col:"tenants",obj},...bills.map(b=>({op:"set",col:"invoices",obj:b,renum:b.no.slice(0,4)})),...pays.map(x=>({op:"set",col:"payments",obj:x,renum:"RCPT"}))],"tenants");
     if(r){closeModal();if(r==="done"){toast(obj.name+" added"+(bills.length?" with "+bills.length+" bill"+(bills.length>1?"s":"")+" totalling "+kes(tot):"")+(pays.length?" and "+pays.length+" payment"+(pays.length>1?"s":"")+" of "+kes(paid):""));
       if(smsTxt){const at=typeof schedAt==="function"?schedAt("mvSms"):"";smsQueue(withSched([smsDoc("welcome-"+obj.id,obj,smsTxt,"Welcome and first bill")],at)).catch(()=>{})}
       setTimeout(()=>showLease(obj.id),400)}}};
@@ -1812,6 +1814,7 @@ function formProp(id){
     if(LL.name){const ex=landlordOf(pobj.id)||S.landlords.find(x=>x.name.toLowerCase()===LL.name.toLowerCase());const lobj={...(ex||{id:uid(),since:todayStr,propertyIds:[]}),...Object.fromEntries(Object.entries(LL).filter(([k,v])=>v!==""||["bankName","branch","accName","accNo","mmProvider","mmNumber","mmAccount","mpesa"].includes(k)))};
       if(!(lobj.propertyIds||[]).includes(pobj.id))lobj.propertyIds=[...(lobj.propertyIds||[]),pobj.id];ops.push({op:"set",col:"landlords",obj:lobj});
       (lobj.propertyIds||[]).filter(i=>i!==pobj.id).forEach(i=>{const op=get("properties",i);if(op)ops.push({op:"set",col:"properties",obj:{...op,landlord:lobj.name,landlordPhone:lobj.phone||op.landlordPhone,landlordEmail:lobj.email||op.landlordEmail,landlordPay:bankLine(lobj)}})})}
+    if(p0&&depPct(p0)!==depPct({...p0,...d}))ops.push(...depStampOps(p0.id,depPct(p0)));
     if(await submit("properties",(p0?"Edit property ":"Add property ")+d.code,ops,"props")){closeModal();setTimeout(()=>fixPenalties().then(n=>{if(n){penSmsAsked=false;promptPenaltySms(true)}}).catch(()=>{}),900)}};
   wirePay("pl_");
   const dp=document.getElementById("delP");if(dp)dp.onclick=async()=>{if(await remove("properties",p0.id)){closeModal();toast("Property deleted")}};
@@ -2724,7 +2727,7 @@ function wireMoveInBill(){
       <td>${k==="other"?`<input class="desc mv-d" placeholder="Other charge, e.g. Agreement fee">`:`<span>${esc(lab)}</span><span class="sub">${CATS[CAT_OF[k]].title}</span>`}</td>
       <td class="num"><input type="number" min="0" step="any" class="mv-a" value="${amt||""}" placeholder="0" aria-label="Amount"></td></tr>`).join("")}
       <tr><td></td><td><strong>Total to invoice</strong></td><td class="num tot" id="mv-t">0</td></tr></tbody></table>
-     <div class="opts"><label class="ck">Deposit on landlord report <select id="mv-dll" class="inline"><option value="yes" ${depDefaultLL(p)?"selected":""}>Include (commission ${depPct(p)}%)</option><option value="no" ${depDefaultLL(p)?"":"selected"}>Exclude (Berlim Homes holds it)</option></select></label>${same?`<label class="ck"><input type="checkbox" id="mv-pr"> Prorate rent from the move-in date</label>`:""}<label class="ck">Due date <input type="date" id="mv-due" class="inline" value="${due}"></label>
+     <div class="opts"><label class="ck">Deposit on landlord report <select id="mv-dll" class="inline"><option value="yes" ${depDefaultLL(p)?"selected":""}>Include</option><option value="no" ${depDefaultLL(p)?"":"selected"}>Exclude (Berlim Homes holds it)</option></select></label><label class="ck" id="mv-dcw">Our commission on the deposit <input type="number" id="mv-dc" class="inline" min="0" max="100" step="any" value="${depPct(p)}" style="width:70px" aria-label="Commission on the deposit, percent">% <b id="mv-dcv"></b><span class="sub" style="display:inline">${esc((p||{}).code||"")} rate: ${depPct(p)}%${depRateNote(p)}</span></label>${can("props")?`<label class="ck" id="mv-dcpw" hidden><input type="checkbox" id="mv-dcp"> Make <span id="mv-dcpv"></span>% the ${esc((p||{}).code||"property")} rate for all deposits from now on</label>`:""}${same?`<label class="ck"><input type="checkbox" id="mv-pr"> Prorate rent from the move-in date</label>`:""}<label class="ck">Due date <input type="date" id="mv-due" class="inline" value="${due}"></label>
       <span class="sub" style="flex-basis:100%">Deposit and rent go on the rent invoice, garbage on its own invoice, water, electricity and service charge on the utility bill. Monthly billing continues from ${monthLabel(monthAdd(m,1))}.</span></div>
      <div class="mvpay"><div class="mvh"><strong>Payments received</strong><span class="sub">What the tenant has already paid. Each payment gets its own receipt, as under Record payment.</span></div>
       <table id="mvPay"><thead><tr><th>Amount (KES)</th><th>Date received</th><th>Method</th><th>Reference</th><th></th></tr></thead><tbody></tbody></table>
@@ -2742,7 +2745,11 @@ function wireMoveInBill(){
       items.push(`${k==="other"?(tr.querySelector(".mv-d").value||"Other"):(SMS_NM[k]||tr.querySelector("span").textContent.replace(/,.*$/,""))}: KES ${n0(a)}`)});
     const due=(document.getElementById("mv-due")||{}).value||dueDateFor(m,p);
     return smsLines([`Dear ${String(nm.value||"Tenant").trim().split(/[ /]/)[0]||"Tenant"},`,`Welcome to ${p.code||""} House ${unitName(u)}.`,"",`${monthLabel(m)} bill: KES ${n0(bill)}`,...items,paid?`Paid: KES ${n0(paid)}`:null,"",bal>0?`Balance: KES ${n0(bal)}`:bal<0?`In credit: KES ${n0(-bal)}`:"Fully paid. Thank you.",bal>0?`Pay by ${fmtDate(due)}`:null,bal>0?`Paybill ${cfg(p).paybill||S.settings.paybill||""}, Account ${acctFor(u)}`:null,"Berlim Homes Ltd"],{})};
-  const sum=()=>{const {bill}=totals();const el=document.getElementById("mv-t");if(el)el.textContent="KES "+n0(bill);if(mvSms)mvSms.refresh()};
+  const sum=()=>{const {bill}=totals();const el=document.getElementById("mv-t");if(el)el.textContent="KES "+n0(bill);
+    const dr=box.querySelector('tr[data-k="deposit"]'),dv=document.getElementById("mv-dcv"),dl=document.getElementById("mv-dll"),w=document.getElementById("mv-dcw");
+    if(dr&&dv){const dep=dr.querySelector(".mv-c").checked?+dr.querySelector(".mv-a").value||0:0,pct=+(document.getElementById("mv-dc")||{}).value||0,on=!dl||dl.value==="yes";if(w)w.style.opacity=on?1:.4;dv.textContent=on&&dep?"= KES "+n0(Math.round(dep*pct/100)):"";
+      const pw=document.getElementById("mv-dcpw"),P=propOf(get("units",us.value)),dc=document.getElementById("mv-dc");if(pw&&P){const diff=dc.value!==""&&+dc.value!==depPct(P);pw.hidden=!diff||!on;document.getElementById("mv-dcpv").textContent=dc.value}}
+    if(mvSms)mvSms.refresh()};
   box.addEventListener("input",e=>{if(e.target.classList.contains("mv-a")){const c=e.target.closest("tr").querySelector(".mv-c");if(+e.target.value>0)c.checked=true}sum()});
   box.addEventListener("click",e=>{if(e.target.id==="mvPayAdd"){e.preventDefault();addPay();return}const x=e.target.closest(".mp-x");if(x){e.preventDefault();const tr=x.closest("tr"),tb=tr.parentNode;tr.remove();if(!tb.children.length)addPay();sum()}});
   box.addEventListener("change",e=>{if(e.target.id==="mv-pr"){const u=get("units",us.value),tr=box.querySelector('tr[data-k="rent"] .mv-a');if(!u||!tr)return;
@@ -2765,7 +2772,7 @@ function moveInInvoices(t){
   for(const tr of box.querySelectorAll("#mvTbl tr[data-k]")){const k=tr.dataset.k,c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(!c.checked||a<=0)continue;
     let desc=k==="other"?(tr.querySelector(".mv-d").value||"").trim():tr.querySelector("span").textContent.replace(/ \(metered.*\)$/,"");
     if(k==="other"&&!desc){toast("Describe the other charge, or untick it");return null}
-    const cat=CAT_OF[k]||"rent",ln={desc,qty:1,rate:a,amount:Math.round(a),kind:k};if(k==="deposit"){const dl=document.getElementById("mv-dll");ln.toLandlord=!dl||dl.value==="yes"}(by[cat]=by[cat]||[]).push(ln)}
+    const cat=CAT_OF[k]||"rent",ln={desc,qty:1,rate:a,amount:Math.round(a),kind:k};if(k==="deposit"){const dl=document.getElementById("mv-dll"),dc=document.getElementById("mv-dc");ln.toLandlord=!dl||dl.value==="yes";if(dc&&dc.value!==""&&+dc.value!==depPct(P)&&!(document.getElementById("mv-dcp")||{}).checked)ln.commPct=+dc.value}(by[cat]=by[cat]||[]).push(ln)}
   noReserve={};const out=[];
   for(const [cat,info] of Object.entries(CATS)){const lines=by[cat];if(!lines)continue;
     out.push({id:m+"_"+t.id+info.suf,cat,no:nextNo(info.pre),tenantId:t.id,unitId:t.unitId,month:m,issueDate:m===m0?mi:m+"-01",dueDate:due,lines,total:lines.reduce((s,l)=>s+l.amount,0),locked:true,moveInBill:true})}
@@ -3055,7 +3062,7 @@ function vLandlordAccount(pid){
   return `<div class="pagehead"><h1><span class="code big">${esc(p.code)}</span> ${esc(p.name)}: ${monthLabel(month)} landlord report</h1>
    <div class="row">${downloads?`<button class="btn" data-a="llPdfDl" data-id="${pid}">Download PDF</button><button class="btn" data-a="llCsv" data-id="${pid}">Export to Excel</button>`:""}<button class="btn primary" data-a="llPdfShare" data-id="${pid}">Send PDF on WhatsApp</button>${ph?`<a class="btn" href="${waLink(p.landlordPhone,llText(pid,month))}" target="_blank" rel="noopener">WhatsApp text summary</a>`:""}<button class="btn" data-a="llCopy" data-id="${pid}">Copy summary</button>
    ${Lp?`<button class="btn" data-a="landlord" data-id="${Lp.id}">Landlord profile</button><button class="btn" data-a="agreement" data-id="${Lp.id}">Agreement</button>`:`<button class="btn" data-a="landlord" data-prop="${pid}">Add landlord profile</button>`}
-   <button class="btn" data-a="llNote" data-id="${pid}">Notes and prepared by</button><button class="btn ${L.rep.sentAt?"":"gold"}" data-a="llSent" data-id="${pid}">${L.rep.sentAt?"Sent "+fmtDate(L.rep.sentAt):"Mark report as sent"}</button><button class="btn" data-a="lded" data-prop="${pid}">Add deduction</button><button class="btn gold" data-a="llIssue" data-id="${pid}">${L.inv?"Reissue":"Issue"} commission invoice</button><button class="btn primary" data-a="remit" data-prop="${pid}">Record amount forwarded</button></div>
+   <button class="btn" data-a="commRates" data-id="${pid}">Commission rates</button><button class="btn" data-a="llNote" data-id="${pid}">Notes and prepared by</button><button class="btn ${L.rep.sentAt?"":"gold"}" data-a="llSent" data-id="${pid}">${L.rep.sentAt?"Sent "+fmtDate(L.rep.sentAt):"Mark report as sent"}</button><button class="btn" data-a="lded" data-prop="${pid}">Add deduction</button><button class="btn gold" data-a="llIssue" data-id="${pid}">${L.inv?"Reissue":"Issue"} commission invoice</button><button class="btn primary" data-a="remit" data-prop="${pid}">Record amount forwarded</button></div>
    <p>${esc(p.landlord||"Landlord not named")}${p.landlordPhone?" · "+esc(p.landlordPhone):""}${p.landlordPay?" · Pay to "+esc(p.landlordPay):""}${!p.landlordPhone?` · <button class="link" data-a="prop" data-id="${pid}">Add the landlord's phone</button> to send reports on WhatsApp`:""}</p></div>
   ${llLateCard(pid,month)}${llPartBar(pid)}${llSeg()}${propSearch("ll")}
   <div class="tiles"><div class="tile"><span class="k">Total collection</span><span class="v">${n0(L.total)}</span><span class="s">Received in ${monthShort(month)}</span></div>
@@ -3148,11 +3155,11 @@ function landlordMonthAll(pid,m){
   const total=Math.round(rows.reduce((s,r)=>s+r.ltot,0));
   const rent=T.rent||0,util=(T.water||0)+(T.elec||0);
   const base=p.commissionBase==="collected"||p.commissionBase==="billed"?total-(T.deposit||0):rent;
-  const commission=Math.round(base*(+p.commissionPct||0)/100),utilComm=Math.round(util*(+p.utilCommissionPct||0)/100),depComm=Math.round((T.deposit||0)*depPct(p)/100),vat=Math.round((commission+utilComm+depComm)*(+p.vatPct||0)/100);
+  const commission=Math.round(base*(+p.commissionPct||0)/100),utilComm=Math.round(util*(+p.utilCommissionPct||0)/100),DC=depCommFor(pid,m,rows,p),depComm=DC.amount,vat=Math.round((commission+utilComm+depComm)*(+p.vatPct||0)/100);
   const ded=[];
   if(commission)ded.push({desc:`Management commission ${p.commissionPct}%`,amount:commission,fee:1,key:"comm"});
   if(utilComm)ded.push({desc:`Commission on water and electricity ${p.utilCommissionPct}%`,amount:utilComm,fee:1,key:"ucomm",side:"util"});
-  if(depComm)ded.push({desc:`Commission on deposits ${depPct(p)}%`,amount:depComm,fee:1,key:"dcomm"});
+  if(depComm)ded.push({desc:DC.desc,amount:depComm,fee:1,key:"dcomm"});
   const vatU=Math.round(utilComm*(+p.vatPct||0)/100);
   if(vat&&p.utilLandlord&&vatU){ded.push({desc:`${p.vatPct}% VAT on management fee`,amount:vat-vatU,fee:1,key:"vat"});ded.push({desc:`${p.vatPct}% VAT on utilities commission`,amount:vatU,fee:1,key:"vatu",side:"util"})}
   else if(vat)ded.push({desc:`${p.vatPct}% VAT on management fee`,amount:vat,fee:1,key:"vat",utilShare:vatU});
@@ -4053,7 +4060,7 @@ function depToggleHTML(i){
   if(!can("invoices")||i.reversed)return "";const ds=(i.lines||[]).filter(l=>l.kind==="deposit"&&!l.rev&&+l.amount>0);if(!ds.length)return "";
   const on=ds.every(l=>l.toLandlord!==false),p=propOf(get("units",i.unitId))||{},amt=ds.reduce((s,l)=>s+(+l.amount||0),0);
   return `<div class="card" style="margin-top:12px"><div class="cb row" style="gap:10px;align-items:center;flex-wrap:wrap"><strong>Deposit KES ${n0(amt)}</strong>
-   ${on?`<span class="pill p-good">On the landlord report</span><span class="sub">Commission ${depPct(p)}% = KES ${n0(Math.round(amt*depPct(p)/100))} is deducted for Berlim Homes</span>`:`<span class="pill p-mute">Kept off the landlord report</span><span class="sub">Held by Berlim Homes; no commission</span>`}
+   ${on?`<span class="pill p-good">On the landlord report</span><span class="sub">Our commission ${depLinePct(ds[0],p)}%${ds[0].commPct!=null&&ds[0].commPct!==""?" (set for this deposit)":" ("+esc(p.code||"property")+" rate)"} = KES ${n0(Math.round(ds.reduce((s,l)=>s+(+l.amount||0)*depLinePct(l,p)/100,0)))} is deducted for Berlim Homes</span><button class="btn sm" data-a="depRate" data-id="${i.id}">Change commission</button>`:`<span class="pill p-mute">Kept off the landlord report</span><span class="sub">Held by Berlim Homes; no commission</span>`}
    <button class="btn sm" data-a="depLL" data-id="${i.id}" data-v="${on?"no":"yes"}">${on?"Exclude from landlord report":"Include on landlord report"}</button></div></div>`;
 }
 document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b||b.dataset.a!=="depLL")return;e.preventDefault();
@@ -4241,7 +4248,7 @@ function llLinesHTML(i){const p=propOf(get("units",i.unitId))||{},sent=!!(lrep(p
   const ls=(i.lines||[]).map((l,k)=>({l,k})).filter(x=>!x.l.rev),ll=invOnLL(i);if(!ls.length)return "";
   return `<div class="card" style="margin-top:12px"><div class="ch"><h2>Landlord report</h2><span style="color:var(--muted);font-size:13px">${i.reversed?"Reversed: not on the landlord report":`${esc(p.code||"")} ${monthLabel(i.month)} · ${ll==="yes"?"whole invoice included":ll==="no"?"left out":"partly included"}${sent?" · report already sent":""}`}</span>
    ${ed&&ls.length>1?`<button class="btn sm ${ll==="no"?"gold":""}" data-a="llAll" data-id="${i.id}" data-v="${ll==="no"?"yes":"no"}">${ll==="no"?"Include whole invoice":"Leave whole invoice out"}</button>`:""}</div>
-   <div class="tw"><table><tbody>${ls.map(({l,k})=>{const on=l.toLandlord!==false;return `<tr><td>${esc(l.desc)}${l.kind==="deposit"&&on?`<span class="sub">Deposit commission ${depPct(p)}% = KES ${n0(Math.round((+l.amount||0)*depPct(p)/100))} deducted for Berlim Homes</span>`:""}${l.kind==="penalty"?'<span class="sub">Late penalties stay with Berlim Homes on the report</span>':""}</td><td class="num">${n0(l.amount)}</td>
+   <div class="tw"><table><tbody>${ls.map(({l,k})=>{const on=l.toLandlord!==false;return `<tr><td>${esc(l.desc)}${l.kind==="deposit"&&on?`<span class="sub">Our commission ${depLinePct(l,p)}%${l.commPct!=null&&l.commPct!==""?" (agreed for this deposit)":" ("+esc(p.code||"property")+" rate)"} = KES ${n0(Math.round((+l.amount||0)*depLinePct(l,p)/100))} deducted for Berlim Homes${ed&&!sent?` <button class="link" data-a="depRate" data-id="${i.id}">Change</button>`:""}</span>`:""}${l.kind==="penalty"?'<span class="sub">Late penalties stay with Berlim Homes on the report</span>':""}</td><td class="num">${n0(l.amount)}</td>
     <td>${on?'<span class="pill p-good">Included</span>':'<span class="pill p-mute">Not included</span>'}</td><td class="num">${ed?`<button class="btn sm" data-a="llLine" data-id="${i.id}" data-k="${k}">${on?"Leave out":"Include"}</button>`:""}</td></tr>`}).join("")}</tbody></table></div></div>`}
 async function setLL(i,idxs,to){const p=propOf(get("units",i.unitId))||{};
   const lines=i.lines.map((l,k)=>{if(!(idxs.includes(k)||(l.rev&&idxs.includes(l.revOf))))return l;const x={...l};if(to)delete x.toLandlord;else x.toLandlord=false;return x});
@@ -4701,7 +4708,7 @@ function propTermsCard(){const ps=sortedProps();if(!ps.length)return "";const st
     return `<tr><td><span class="code">${esc(p0.code||"")}</span> <strong>${esc(p0.name||"")}</strong></td>
      <td>${due}${exc.length?`<span class="sub">Except ${exc.join(", ")}</span>`:""}</td><td>${+r.graceDays?r.graceDays+" day"+(+r.graceDays>1?"s":""):"None"}</td><td>${pen}</td>
      <td class="num">${+p.garbage?n0(p.garbage):"—"}</td><td>${water}</td><td>${+p.elecRate?"KES "+n0(p.elecRate)+"/unit":"—"}</td><td class="num">${+p.serviceCharge?n0(p.serviceCharge):"—"}</td>
-     <td>${pc(p.commissionPct)}${+p.vatPct?`<span class="sub">+ VAT ${+p.vatPct}%</span>`:""}</td><td>${pc(p.utilCommissionPct)}</td><td>${pc(r.depositCommPct)}</td><td>${pc(r.lettingPct)}</td><td>${pay}</td>
+     <td>${pc(p.commissionPct)}${+p.vatPct?`<span class="sub">+ VAT ${+p.vatPct}%</span>`:""}</td><td>${pc(p.utilCommissionPct)}</td><td>${depPct(p0)?depPct(p0)+"%":"None"}${blank(r.depositCommPct)&&depPct(p0)?`<span class="sub">Same as management</span>`:""}</td><td>${pc(r.lettingPct)}</td><td>${pay}</td>
      <td>${can("props")?`<button class="btn sm" data-a="prop" data-id="${p0.id}">Edit</button>`:""}</td></tr>`}).join("");
   return `<div class="card"><div class="ch"><h2>Rent terms by property</h2><span style="color:var(--muted);font-size:13px">Each property's own terms. Click Edit to change one property; "(default)" means it uses the default below.</span></div>
    <div class="tw"><table><thead><tr><th>Property</th><th>Rent due</th><th>Grace</th><th>Late penalty</th><th class="num">Garbage</th><th>Water</th><th>Electricity</th><th class="num">Service charge</th><th>Commission</th><th>On utilities</th><th>On deposits</th><th>Letting fee</th><th>Landlord paid by</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
@@ -6105,6 +6112,48 @@ function formSuspPick(){const ts=S.tenants.filter(t=>t.active&&!suspOn(t)&&!susp
    `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fSp" type="submit">Next</button>`);
   document.getElementById("fSp").onsubmit=e=>{e.preventDefault();const id=document.getElementById("sp-t").value;if(!id)return;closeModal();setTimeout(()=>formSuspend(id),60)}}
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="suspPick"]');if(!b)return;e.preventDefault();formSuspPick()});
+/* ===== commission on deposits: each property's rate, or the rate agreed for that deposit ===== */
+const depRateNote=p=>{const r=(p||{}).depositCommPct;return r===""||r==null?" (same as management)":""};
+/* commission on the deposits shown on property pid's landlord report for month m */
+function depCommFor(pid,m,rows,p){const parts=[];let amount=0;
+  for(const r of rows){const dep=(r.lch||{}).deposit||0;if(!r.t||!dep)continue;
+    // the rate agreed for this tenant's deposit this month, else the property's
+    const ls=S.invoices.filter(i=>i.tenantId===r.t.id&&i.month===m&&!i.reversed).flatMap(i=>(i.lines||[]).filter(l=>l.kind==="deposit"&&!l.rev&&l.toLandlord!==false&&+l.amount));
+    const own=ls.find(l=>l.commPct!=null&&l.commPct!==""),pct=own?+own.commPct:depPct(p);
+    amount+=dep*pct/100;parts.push({h:unitName(r.u),a:dep,pct})}
+  amount=Math.round(amount);const rates=[...new Set(parts.map(x=>x.pct))];
+  const desc=!parts.length?"Commission on deposits":rates.length===1?`Commission on deposits ${rates[0]}% (${parts.map(x=>"House "+x.h+" "+n0(x.a)).join(", ")})`:`Commission on deposits (${parts.map(x=>"House "+x.h+" "+n0(x.a)+" at "+x.pct+"%").join(", ")})`;
+  return {amount,desc}}
+/* before a property's deposit rate changes, stamp the old rate on deposits in months whose report has been sent, so those reports stay as sent */
+function depStampOps(pid,oldPct){const ops=[];S.invoices.filter(i=>(get("units",i.unitId)||{}).propertyId===pid&&(lrep(pid,i.month)||{}).sentAt&&(i.lines||[]).some(l=>l.kind==="deposit"&&(l.commPct==null||l.commPct===""))).forEach(i=>{
+  ops.push({op:"set",col:"invoices",obj:{...i,lines:i.lines.map(l=>l.kind==="deposit"&&(l.commPct==null||l.commPct==="")?{...l,commPct:oldPct}:l)}})});return ops}
+function formCommRates(pid){const P=get("properties",pid);if(!P)return;const p=cfg(P),v=k=>P[k]===""||P[k]==null?"":P[k];
+  openModal("Commission rates: "+esc((P.code||"")+" "+(P.name||"")),`<form id="fCr" class="fg">
+   <div class="f"><label for="cr-c">Management commission on rent (%)</label><input id="cr-c" name="commissionPct" type="number" min="0" max="100" step="any" value="${esc(v("commissionPct"))}"></div>
+   <div class="f"><label for="cr-d">Commission on deposits (%)</label><input id="cr-d" name="depositCommPct" type="number" min="0" max="100" step="any" value="${esc(v("depositCommPct"))}" placeholder="Same as management"><span class="hint">Blank = same as management commission. 0 = no commission on deposits. Taken on deposits that go on the landlord report.</span></div>
+   <div class="f"><label for="cr-l">Letting fee on new tenants (% of first month's rent)</label><input id="cr-l" name="lettingPct" type="number" min="0" max="1000" step="any" value="${esc(v("lettingPct"))}"></div>
+   <div class="f"><label for="cr-u">Commission on water and electricity (%)</label><input id="cr-u" name="utilCommissionPct" type="number" min="0" max="100" step="any" value="${esc(v("utilCommissionPct"))}"></div>
+   <p class="full hint" style="margin:0">Applies to this property's reports from now on. Reports already sent keep the deposit rate they were sent with. A tenant's deposit can carry its own rate, set when the tenant is added.</p></form>`,
+   `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fCr" type="submit">Save rates</button>`);
+  document.getElementById("fCr").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),num=x=>String(x??"").trim()===""?"":+x;
+    const obj={...P,commissionPct:+d.commissionPct||0,depositCommPct:num(d.depositCommPct),lettingPct:+d.lettingPct||0,utilCommissionPct:+d.utilCommissionPct||0};
+    const ops=[{op:"set",col:"properties",obj}];if(depPct(P)!==depPct(obj))ops.push(...depStampOps(pid,depPct(P)));
+    if(await submit("properties",`Commission rates for ${P.code}: management ${obj.commissionPct}%, deposits ${depPct(obj)}%, letting fee ${obj.lettingPct}%`,ops,"props")){closeModal();toast("Commission rates saved for "+P.code)}}}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="commRates"]');if(!b)return;e.preventDefault();if(!can("props")){toast("Changing commission rates needs access to properties.");return}if(b.dataset.id)formCommRates(b.dataset.id)});
+/* the rate for one deposit line: its own rate if one was agreed, else the property's */
+const depLinePct=(l,p)=>l&&l.commPct!=null&&l.commPct!==""?+l.commPct:depPct(p);
+function formDepRate(iid){const i=get("invoices",iid);if(!i)return;const u=get("units",i.unitId),P=propOf(u)||{},ds=(i.lines||[]).filter(l=>l.kind==="deposit"&&!l.rev);if(!ds.length)return;
+  if((lrep(P.id,i.month)||{}).sentAt){toast(`The ${monthLabel(i.month)} landlord report for ${P.code} has been sent, so this deposit's commission can't change.`);return}
+  const own=ds[0].commPct!=null&&ds[0].commPct!=="",amt=ds.reduce((s,l)=>s+(+l.amount||0),0);
+  openModal("Commission on this deposit",`<form id="fDr" class="fg"><p class="full" style="margin:0">${esc(i.no||"")} · House ${esc(unitName(u))} · deposit KES ${n0(amt)} · ${monthLabel(i.month)} landlord report</p>
+   <div class="f"><label for="dr-p">Our commission on this deposit (%)</label><input id="dr-p" name="pct" type="number" min="0" max="100" step="any" value="${own?esc(ds[0].commPct):""}" placeholder="${depPct(P)} (${esc(P.code||"property")} rate)"><span class="hint">Blank = the ${esc(P.code||"property")} rate, now ${depPct(P)}%. 0 = no commission on this deposit.</span></div>
+   <div class="f"><label>Deducted for Berlim Homes</label><div id="dr-v" style="padding:8px 0;font-weight:600"></div></div></form>`,
+   `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fDr" type="submit">Save</button>`);
+  const inp=document.getElementById("dr-p"),out=document.getElementById("dr-v"),show=()=>{const r=inp.value===""?depPct(P):+inp.value;out.textContent="KES "+n0(Math.round(amt*r/100))+" ("+r+"%)"};inp.oninput=show;show();
+  document.getElementById("fDr").onsubmit=async e=>{e.preventDefault();const v=inp.value.trim();if(v!==""&&(+v<0||+v>100)){toast("Enter a rate between 0 and 100");return}
+    const lines=i.lines.map(l=>{if(l.kind!=="deposit")return l;const n={...l};if(v==="")delete n.commPct;else n.commPct=+v;return n});
+    if(await submit("invoices",`${i.no}: commission on the deposit ${v===""?"back to the "+P.code+" rate ("+depPct(P)+"%)":v+"%"}`,[{op:"set",col:"invoices",obj:{...i,lines}}],"invoices")){closeModal();toast("Deposit commission saved");setTimeout(()=>showInvoice(i.id),200)}}}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="depRate"]');if(!b)return;e.preventDefault();formDepRate(b.dataset.id)});
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
