@@ -1103,6 +1103,13 @@ html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-trac
 .n-list button:hover,.n-list button:focus-visible{border-color:#B89A5E;background:#FBF8F1}
 .n-list b{font-weight:600;color:#0F1E3A}.n-list span{font-size:13px;color:var(--muted)}
 .n-flash{outline:2px solid #B89A5E;outline-offset:4px;border-radius:12px}
+/* add tenant: why the first bill is next month, and payments received */
+.mvb .mvwhy{margin:6px 0 10px;padding:8px 10px;background:#FBF3E2;border-radius:8px;font-size:13px;line-height:1.45;color:#5a4a22}
+.mvpay{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.mvpay .mvh{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+#mvPay{width:100%;border-collapse:collapse;margin-bottom:8px}#mvPay th{font-size:12px;font-weight:600;color:var(--muted);text-align:left;padding:4px}#mvPay td{padding:4px;vertical-align:middle}
+#mvPay input,#mvPay select{width:100%;min-width:0}#mvPay td:last-child{width:40px}
+@media (max-width:700px){#mvPay thead{display:none}#mvPay tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}#mvPay td{padding:0}}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -1477,6 +1484,7 @@ function reportText(pid){
 
 function vTenants(){
   if(filters.tset==="ex")return vExTenants();
+  if(filters.tset==="susp")return vSuspTenants();
   const C=compute(),q=filters.tenantQ.toLowerCase();
   const list=S.tenants.filter(t=>{const u=get("units",t.unitId),p=propOf(u)||{};return t.active&&(filters.code==="all"||(u&&u.propertyId===filters.code))&&(!q||(t.name+" "+(t.phone||"")+" "+(p.code||"")+" "+unitName(u)).toLowerCase().includes(q))})
     .sort((a,b)=>(b.active-a.active)||sortUnits(get("units",a.unitId)||{label:""},get("units",b.unitId)||{label:""}));
@@ -1731,9 +1739,13 @@ function formTenant(id,unitId){
         for(const i of S.invoices.filter(x=>x.tenantId===t.id&&x.month>=cur&&!x.reversed&&!x.adj&&catOf(x)!=="misc")){const nd=dueDateFor(i.month,P);if(i.dueDate!==nd)ops.push({op:"set",col:"invoices",obj:{...i,dueDate:nd}})}}
       if(await submit("tenants","Edit tenant "+obj.name+((+t.dueDay||0)!==(+obj.dueDay||0)?`, rent due day ${obj.dueDay?ord(obj.dueDay):"same as property"}`:""),ops,"tenants"))closeModal();return}
     const bills=moveInInvoices(obj);if(bills===null)return;
-    const tot=bills.reduce((s,b)=>s+b.total,0);
-    const r=await submit("tenants","New tenant "+obj.name+(bills.length?", "+bills.length+" move-in bill"+(bills.length>1?"s":"")+" "+kes(tot):""),[{op:"set",col:"tenants",obj},...bills.map(b=>({op:"set",col:"invoices",obj:b,renum:b.no.slice(0,4)}))],"tenants");
-    if(r){closeModal();if(r==="done"&&bills.length)toast(obj.name+" added with "+bills.length+" bill"+(bills.length>1?"s":"")+" totalling "+kes(tot));if(r==="done")setTimeout(()=>showLease(obj.id),400)}};
+    const pays=moveInPayments(obj);if(pays===null)return;
+    const smsBoxOn=document.getElementById("mvSms-on"),smsTxt=smsBoxOn&&smsBoxOn.checked&&smsPhone(obj.phone)&&!obj.noSms?(document.getElementById("mvSms-tx").value||"").trim():"";
+    const tot=bills.reduce((s,b)=>s+b.total,0),paid=pays.reduce((s,x)=>s+x.amount,0);
+    const r=await submit("tenants","New tenant "+obj.name+(bills.length?", "+bills.length+" move-in bill"+(bills.length>1?"s":"")+" "+kes(tot):"")+(pays.length?", paid "+kes(paid):""),[{op:"set",col:"tenants",obj},...bills.map(b=>({op:"set",col:"invoices",obj:b,renum:b.no.slice(0,4)})),...pays.map(x=>({op:"set",col:"payments",obj:x,renum:"RCPT"}))],"tenants");
+    if(r){closeModal();if(r==="done"){toast(obj.name+" added"+(bills.length?" with "+bills.length+" bill"+(bills.length>1?"s":"")+" totalling "+kes(tot):"")+(pays.length?" and "+pays.length+" payment"+(pays.length>1?"s":"")+" of "+kes(paid):""));
+      if(smsTxt){const at=typeof schedAt==="function"?schedAt("mvSms"):"";smsQueue(withSched([smsDoc("welcome-"+obj.id,obj,smsTxt,"Welcome and first bill")],at)).catch(()=>{})}
+      setTimeout(()=>showLease(obj.id),400)}}};
 }
 function formProp(id){
   const p0=id?get("properties",id):null,p=cfg(p0||{});
@@ -2470,8 +2482,8 @@ function removeStaff(id){const s=S.staff.find(x=>x.id===id);if(!s)return;
 function declineReq(id){askConfirm("Decline this access request?","Decline",async()=>{if(await remove("accessRequests",id))toast("Request declined")})}
 
 /* ---------- ex-tenants ---------- */
-function tenantSeg(){const cur=S.tenants.filter(t=>t.active).length,ex=S.tenants.length-cur;
-  return `<div class="seg" role="tablist"><button class="${filters.tset!=="ex"?"on":""}" data-a="tset" data-id="current">Current tenants (${cur})</button><button class="${filters.tset==="ex"?"on":""}" data-a="tset" data-id="ex">Ex-tenants (${ex})</button></div>`}
+function tenantSeg(){const cur=S.tenants.filter(t=>t.active).length,ex=S.tenants.length-cur,su=suspList().length;
+  return `<div class="seg" role="tablist"><button class="${filters.tset!=="ex"&&filters.tset!=="susp"?"on":""}" data-a="tset" data-id="current">Current tenants (${cur})</button><button class="${filters.tset==="susp"?"on":""}" data-a="tset" data-id="susp">Suspended (${su})</button><button class="${filters.tset==="ex"?"on":""}" data-a="tset" data-id="ex">Ex-tenants (${ex})</button></div>`}
 const EX_REASONS=["Relocated","Bought or built own house","Rent too high","Lease ended","Evicted for arrears","Moved within Berlim Homes","Other"];
 function exRows(){const C=compute(),q=filters.tenantQ.toLowerCase();
   return S.tenants.filter(t=>!t.active).map(t=>{const u=get("units",t.unitId),p=propOf(u)||{},b=C.ten[t.id]?C.ten[t.id].balance:0;
@@ -2701,30 +2713,54 @@ function mvDefaults(u,dep,m){const p=cfg(propOf(u));const water=u.waterFixed!=nu
   return [["deposit","House deposit",+dep||0],["rent","Rent, "+monthLabel(m),+u.rent||0],["garbage","Garbage collection",+p.garbage||0],
    ["water",p.waterMode==="metered"&&!water?"Water (metered: billed from readings, or enter an amount)":"Water",water],["elec","Electricity",+u.elecFixed||0],["service","Service charge",+p.serviceCharge||0],["other","",0]]}
 function wireMoveInBill(){
-  const box=document.getElementById("mvBill");if(!box)return;const us=document.getElementById("t-unit"),di=document.getElementById("t-in"),dp=document.getElementById("t-dep");
-  const draw=()=>{const u=get("units",us.value);if(!u){box.innerHTML="";return}const m=(di.value||todayStr).slice(0,7),p=propOf(u);
-    const rows=mvDefaults(u,dp.value,m);const due=di.value&&di.value>dueDateFor(m,p)?di.value:dueDateFor(m,p);
-    box.innerHTML=`<div class="mvb"><div class="mvh"><strong>Bill on move-in, ${monthLabel(m)}</strong><label class="ck"><input type="checkbox" id="mv-on" checked> Create these invoices now</label></div>
+  const box=document.getElementById("mvBill");if(!box)return;const us=document.getElementById("t-unit"),di=document.getElementById("t-in"),dp=document.getElementById("t-dep"),ph=document.getElementById("t-phone"),nm=document.getElementById("t-name");
+  let mvSms=null;
+  const draw=()=>{const u=get("units",us.value);if(!u){box.innerHTML="";return}const mi=di.value||todayStr,m0=mi.slice(0,7),m=mvBillMonth(u.id,mi,todayStr),p=propOf(u),same=m===m0;
+    const rows=mvDefaults(u,dp.value,m);const due=same&&mi>dueDateFor(m,p)?mi:dueDateFor(m,p);
+    const why=same?"":`${+mi.slice(8,10)>MV_CUTOFF||mi.slice(0,7)<todayStr.slice(0,7)?"Moving in or recorded after the "+ord(MV_CUTOFF)+" of the month":"The "+monthLabel(m0)+" landlord report was already sent"}, so the first bill is for ${monthLabel(m)}: the deposit and ${monthLabel(m)} rent, on the ${monthLabel(m)} landlord report. No rent is charged for ${monthLabel(m0)}; add it under Other if it is owed.`;
+    box.innerHTML=`<div class="mvb"><div class="mvh"><strong>First bill: ${monthLabel(m)}</strong><label class="ck"><input type="checkbox" id="mv-on" checked> Create these invoices now</label></div>
+     ${why?`<p class="mvwhy">${esc(why)}</p>`:""}
      <table id="mvTbl"><tbody>${rows.map(([k,lab,amt])=>`<tr data-k="${k}"><td style="width:28px"><input type="checkbox" class="mv-c" ${amt>0?"checked":""} aria-label="Include ${esc(lab||"other charge")}"></td>
       <td>${k==="other"?`<input class="desc mv-d" placeholder="Other charge, e.g. Agreement fee">`:`<span>${esc(lab)}</span><span class="sub">${CATS[CAT_OF[k]].title}</span>`}</td>
       <td class="num"><input type="number" min="0" step="any" class="mv-a" value="${amt||""}" placeholder="0" aria-label="Amount"></td></tr>`).join("")}
       <tr><td></td><td><strong>Total to invoice</strong></td><td class="num tot" id="mv-t">0</td></tr></tbody></table>
-     <div class="opts"><label class="ck">Deposit on landlord report <select id="mv-dll" class="inline"><option value="yes" ${depDefaultLL(p)?"selected":""}>Include (commission ${depPct(p)}%)</option><option value="no" ${depDefaultLL(p)?"":"selected"}>Exclude (Berlim Homes holds it)</option></select></label><label class="ck"><input type="checkbox" id="mv-pr"> Prorate rent from the move-in date</label><label class="ck">Due date <input type="date" id="mv-due" class="inline" value="${due}"></label>
-      <span class="sub" style="flex-basis:100%">Deposit and rent go on the rent invoice, garbage on its own invoice, water, electricity and service charge on the utility bill. Monthly billing continues from ${monthLabel(monthAdd(m,1))}.${(()=>{const mr=mvReportMonth(u.id,m);return mr!==m?` <b>The ${monthLabel(m)} landlord report for ${esc((p||{}).code||"this property")} was already sent, so these move-in bills will go on the ${monthLabel(mr)} report instead.</b>`:""})()}</span></div></div>`;
-    sum()};
-  const sum=()=>{let t=0;box.querySelectorAll("#mvTbl tr[data-k]").forEach(tr=>{const c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(c.checked)t+=a});const el=document.getElementById("mv-t");if(el)el.textContent="KES "+n0(t)};
+     <div class="opts"><label class="ck">Deposit on landlord report <select id="mv-dll" class="inline"><option value="yes" ${depDefaultLL(p)?"selected":""}>Include (commission ${depPct(p)}%)</option><option value="no" ${depDefaultLL(p)?"":"selected"}>Exclude (Berlim Homes holds it)</option></select></label>${same?`<label class="ck"><input type="checkbox" id="mv-pr"> Prorate rent from the move-in date</label>`:""}<label class="ck">Due date <input type="date" id="mv-due" class="inline" value="${due}"></label>
+      <span class="sub" style="flex-basis:100%">Deposit and rent go on the rent invoice, garbage on its own invoice, water, electricity and service charge on the utility bill. Monthly billing continues from ${monthLabel(monthAdd(m,1))}.</span></div>
+     <div class="mvpay"><div class="mvh"><strong>Payments received</strong><span class="sub">What the tenant has already paid. Each payment gets its own receipt, as under Record payment.</span></div>
+      <table id="mvPay"><thead><tr><th>Amount (KES)</th><th>Date received</th><th>Method</th><th>Reference</th><th></th></tr></thead><tbody></tbody></table>
+      <button type="button" class="btn sm" id="mvPayAdd">Add another payment</button><div class="err" id="mvPayErr"></div></div>
+     ${smsReady()?smsBox("mvSms",true,"Text the tenant their first bill and what they have paid (SMS)"):""}</div>`;
+    addPay();mvSms=wireSmsBox("mvSms",smsText);sum()};
+  const payRow=()=>`<tr><td><input type="number" min="0" step="any" class="mp-a" placeholder="0" aria-label="Amount paid"></td><td><input type="date" class="mp-d" value="${todayStr}" aria-label="Date received"></td>
+    <td><select class="mp-m" aria-label="Method">${METHODS.filter(x=>x!=="Settled before system").map(x=>`<option ${x==="M-Pesa"?"selected":""}>${x}</option>`).join("")}</select></td><td><input class="mp-r" placeholder="e.g. SKD4H7XQ2P" style="text-transform:uppercase" aria-label="Reference"></td>
+    <td><button type="button" class="btn sm mp-x" aria-label="Remove this payment">&times;</button></td></tr>`;
+  const addPay=()=>{const tb=box.querySelector("#mvPay tbody");if(tb)tb.insertAdjacentHTML("beforeend",payRow())};
+  const totals=()=>{let bill=0;box.querySelectorAll("#mvTbl tr[data-k]").forEach(tr=>{const c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(c.checked)bill+=a});
+    const on=(document.getElementById("mv-on")||{}).checked;let paid=0;box.querySelectorAll("#mvPay tbody tr").forEach(tr=>{paid+=+tr.querySelector(".mp-a").value||0});return {bill:on?bill:0,paid}};
+  const smsText=()=>{const u=get("units",us.value);if(!u||!smsPhone(ph.value))return null;const p=propOf(u)||{},{bill,paid}=totals(),m=mvBillMonth(u.id,di.value||todayStr,todayStr),bal=bill-paid;
+    const items=[];box.querySelectorAll("#mvTbl tr[data-k]").forEach(tr=>{const c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(!c.checked||a<=0)return;const k=tr.dataset.k;
+      items.push(`${k==="other"?(tr.querySelector(".mv-d").value||"Other"):(SMS_NM[k]||tr.querySelector("span").textContent.replace(/,.*$/,""))}: KES ${n0(a)}`)});
+    const due=(document.getElementById("mv-due")||{}).value||dueDateFor(m,p);
+    return smsLines([`Dear ${String(nm.value||"Tenant").trim().split(/[ /]/)[0]||"Tenant"},`,`Welcome to ${p.code||""} House ${unitName(u)}.`,"",`${monthLabel(m)} bill: KES ${n0(bill)}`,...items,paid?`Paid: KES ${n0(paid)}`:null,"",bal>0?`Balance: KES ${n0(bal)}`:bal<0?`In credit: KES ${n0(-bal)}`:"Fully paid. Thank you.",bal>0?`Pay by ${fmtDate(due)}`:null,bal>0?`Paybill ${cfg(p).paybill||S.settings.paybill||""}, Account ${acctFor(u)}`:null,"Berlim Homes Ltd"],{})};
+  const sum=()=>{const {bill}=totals();const el=document.getElementById("mv-t");if(el)el.textContent="KES "+n0(bill);if(mvSms)mvSms.refresh()};
   box.addEventListener("input",e=>{if(e.target.classList.contains("mv-a")){const c=e.target.closest("tr").querySelector(".mv-c");if(+e.target.value>0)c.checked=true}sum()});
+  box.addEventListener("click",e=>{if(e.target.id==="mvPayAdd"){e.preventDefault();addPay();return}const x=e.target.closest(".mp-x");if(x){e.preventDefault();const tr=x.closest("tr"),tb=tr.parentNode;tr.remove();if(!tb.children.length)addPay();sum()}});
   box.addEventListener("change",e=>{if(e.target.id==="mv-pr"){const u=get("units",us.value),tr=box.querySelector('tr[data-k="rent"] .mv-a');if(!u||!tr)return;
       const d=di.value||todayStr,[y,mo,dd]=d.split("-").map(Number),dim=new Date(y,mo,0).getDate();tr.value=e.target.checked?Math.round(u.rent*(dim-dd+1)/dim):u.rent;
       const lab=box.querySelector('tr[data-k="rent"] span');if(lab)lab.textContent=e.target.checked?`Rent ${dd}–${dim} ${MN[mo-1].slice(0,3)} (${dim-dd+1} of ${dim} days)`:"Rent, "+monthLabel(d.slice(0,7))}
-    if(e.target.id==="mv-on")box.querySelector("table").style.opacity=e.target.checked?1:.4;sum()});
-  us.addEventListener("change",draw);di.addEventListener("change",draw);
+    if(e.target.id==="mv-on")box.querySelector("#mvTbl").style.opacity=e.target.checked?1:.4;sum()});
+  us.addEventListener("change",draw);di.addEventListener("change",draw);ph.addEventListener("input",sum);nm.addEventListener("input",sum);
   dp.addEventListener("input",()=>{const a=box.querySelector('tr[data-k="deposit"] .mv-a');if(a){a.value=dp.value;box.querySelector('tr[data-k="deposit"] .mv-c').checked=+dp.value>0;sum()}});
   draw();
 }
+/* the first bill's month for a new tenant: the month of the later of move-in and recording, or the next month when that is after the 10th; never a month whose landlord report has gone out */
+const MV_CUTOFF=10;
+function mvBillMonth(unitId,moveIn,rec){const mi=moveIn||todayStr,r=rec||todayStr,d=mi>r?mi:r;let m=d.slice(0,7);if(+d.slice(8,10)>MV_CUTOFF)m=monthAdd(m,1);
+  const pid=(propOf(get("units",unitId))||{}).id;for(let g=0;g<24&&pid&&(lrep(pid,m)||{}).sentAt;g++)m=monthAdd(m,1);return m}
 function moveInInvoices(t){
+  t.recordedAt=t.recordedAt||todayStr;
   const box=document.getElementById("mvBill");if(!box||!document.getElementById("mv-on")||!document.getElementById("mv-on").checked)return [];
-  const m0=(t.moveIn||todayStr).slice(0,7),m=mvReportMonth(t.unitId,m0),late=m!==m0,due=document.getElementById("mv-due").value||dueDateFor(m0,propOf(get("units",t.unitId)));
+  const mi=t.moveIn||todayStr,m0=mi.slice(0,7),m=mvBillMonth(t.unitId,mi,t.recordedAt),P=propOf(get("units",t.unitId)),due=document.getElementById("mv-due").value||dueDateFor(m,P);
   const by={};
   for(const tr of box.querySelectorAll("#mvTbl tr[data-k]")){const k=tr.dataset.k,c=tr.querySelector(".mv-c"),a=+tr.querySelector(".mv-a").value||0;if(!c.checked||a<=0)continue;
     let desc=k==="other"?(tr.querySelector(".mv-d").value||"").trim():tr.querySelector("span").textContent.replace(/ \(metered.*\)$/,"");
@@ -2732,10 +2768,18 @@ function moveInInvoices(t){
     const cat=CAT_OF[k]||"rent",ln={desc,qty:1,rate:a,amount:Math.round(a),kind:k};if(k==="deposit"){const dl=document.getElementById("mv-dll");ln.toLandlord=!dl||dl.value==="yes"}(by[cat]=by[cat]||[]).push(ln)}
   noReserve={};const out=[];
   for(const [cat,info] of Object.entries(CATS)){const lines=by[cat];if(!lines)continue;
-    out.push({id:m+"_"+t.id+info.suf+(late?"_mi":""),cat,no:nextNo(info.pre),tenantId:t.id,unitId:t.unitId,month:m,issueDate:t.moveIn||todayStr,dueDate:due,lines,total:lines.reduce((s,l)=>s+l.amount,0),locked:true,moveInBill:true,...(late?{movedFrom:m0}:{})})}
-  if(out.length)t.billFrom=monthAdd(m0,1);
+    out.push({id:m+"_"+t.id+info.suf,cat,no:nextNo(info.pre),tenantId:t.id,unitId:t.unitId,month:m,issueDate:m===m0?mi:m+"-01",dueDate:due,lines,total:lines.reduce((s,l)=>s+l.amount,0),locked:true,moveInBill:true})}
+  if(out.length){t.billFrom=monthAdd(m,1);t.reportFrom=m}
   return out;
 }
+/* payments typed into the new-tenant form: one receipt each; null = something to fix */
+function moveInPayments(t){const box=document.getElementById("mvBill"),err=document.getElementById("mvPayErr");if(!box)return [];if(err)err.textContent="";
+  const out=[],seen=new Set();
+  for(const tr of box.querySelectorAll("#mvPay tbody tr")){const a=+tr.querySelector(".mp-a").value||0;if(a<=0)continue;
+    const method=tr.querySelector(".mp-m").value,ref=tr.querySelector(".mp-r").value.trim().toUpperCase(),date=tr.querySelector(".mp-d").value||todayStr;
+    const er=refError(method,ref,null,t.id,false)||(ref&&seen.has(ref)?"Reference "+ref+" is typed twice.":"");if(er){if(err)err.textContent=er;tr.querySelector(".mp-r").focus();return null}if(ref)seen.add(ref);
+    out.push({id:uid(),tenantId:t.id,amount:a,date,method,ref,note:"Recorded with the new tenant",smsOff:true,receiptNo:nextNo("RCPT","payments","receiptNo")})}
+  return out}
 
 /* ================= v4: landlord accounts ================= */
 const COLL_KINDS=[["rent","Rent"],["arrears","Arrears from earlier months"],["penalty","Late payment penalties"],["deposit","House deposits"],["garbage","Garbage"],["water","Water"],["elec","Electricity"],["service","Service charge"],["other","Other charges"],["advance","Advance payments (tenant credit)"]];
@@ -3112,7 +3156,7 @@ function landlordMonthAll(pid,m){
   const vatU=Math.round(utilComm*(+p.vatPct||0)/100);
   if(vat&&p.utilLandlord&&vatU){ded.push({desc:`${p.vatPct}% VAT on management fee`,amount:vat-vatU,fee:1,key:"vat"});ded.push({desc:`${p.vatPct}% VAT on utilities commission`,amount:vatU,fee:1,key:"vatu",side:"util"})}
   else if(vat)ded.push({desc:`${p.vatPct}% VAT on management fee`,amount:vat,fee:1,key:"vat",utilShare:vatU});
-  if(+p.lettingPct)S.tenants.filter(t=>{const u=get("units",t.unitId);return u&&u.propertyId===pid&&t.moveIn&&t.moveIn.slice(0,7)===m&&!t.noLetting&&!/^t-/.test(t.id)}).forEach(t=>{const u=get("units",t.unitId),amt=Math.round((+u.rent||0)*(+p.lettingPct)/100);if(amt)ded.push({desc:`Letting fee, new tenant House ${u.label} (${p.lettingPct}% of rent)`,amount:amt,fee:1,key:"let_"+t.id,tid:t.id})});
+  if(+p.lettingPct)S.tenants.filter(t=>{const u=get("units",t.unitId);return u&&u.propertyId===pid&&t.moveIn&&(t.reportFrom||t.moveIn.slice(0,7))===m&&!t.noLetting&&!/^t-/.test(t.id)}).forEach(t=>{const u=get("units",t.unitId),amt=Math.round((+u.rent||0)*(+p.lettingPct)/100);if(amt)ded.push({desc:`Letting fee, new tenant House ${u.label} (${p.lettingPct}% of rent)`,amount:amt,fee:1,key:"let_"+t.id,tid:t.id})});
   if(total>0&&+p.caretakerFee)ded.push({desc:`Caretaker fee${p.caretakerName?" ("+p.caretakerName+")":""}`,amount:+p.caretakerFee,key:"caretaker"});
   if(total>0)(p.fixedDeds||[]).forEach((x,k)=>{if(+x.amount)ded.push({desc:x.desc,amount:+x.amount,key:"fixed_"+k})});
   if(T.service)ded.push({desc:"Service charge",amount:T.service,key:"service"});
@@ -3888,6 +3932,7 @@ function formSuspend(tid){
   const t=get("tenants",tid);if(!t)return;const C=compute(),b=C.ten[t.id]?C.ten[t.id].balance:0,u=get("units",t.unitId);
   openModal("Suspend "+esc(t.name),`<p style="margin:0 0 10px">${esc((propOf(u)||{}).code||"")} House ${esc(unitName(u))} · Balance <strong>${b<0?"credit "+kes(-b):kes(b)}</strong>. A suspended tenant can then be checked (house inspection, keys, deposit, bills) and moved out. ${canApproveTenantSusp()?"":"An administrator or property manager must approve the suspension."}</p>
    <form id="fSu" class="fg"><div class="f"><label for="su-r">Reason</label><select id="su-r" name="reason" required><option value="">Choose a reason</option>${SUSP_REASONS.map(r=>`<option>${r}</option>`).join("")}</select></div>
+   <div class="f"><label for="su-f">Suspended from</label><input id="su-f" name="from" type="date" value="${todayStr}"><span class="hint">For tenants suspended earlier, enter the date it started</span></div>
    <div class="f"><label for="su-d">Expected move-out date</label><input id="su-d" name="until" type="date" value="${iso(new Date(Date.now()+30*864e5))}"></div>
    <div class="f full"><label for="su-n">Notes for verification</label><input id="su-n" name="note" placeholder="e.g. Inspection booked 12 Nov, keys with caretaker"></div>
    <div class="f full"><span class="hint">Monthly bills stop while the tenant is suspended, and they no longer show as "not yet billed". Bills already issued stay as they are.</span></div>
@@ -3895,7 +3940,7 @@ function formSuspend(tid){
    `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fSu" type="submit">${canApproveTenantSusp()?"Suspend now":"Request suspension"}</button>`);
   document.getElementById("fSu").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.reason){document.getElementById("suErr").textContent="Choose a reason.";return}
     const now=new Date().toISOString(),ok=canApproveTenantSusp();
-    const susp={status:ok?"approved":"pending",reason:d.reason,note:(d.note||"").trim(),until:d.until||"",stopBilling:true,requestedBy:ME.id||"",requestedAt:now,...(ok?{approvedBy:ME.id||"",approvedAt:now}:{})};
+    const susp={status:ok?"approved":"pending",from:d.from||todayStr,reason:d.reason,note:(d.note||"").trim(),until:d.until||"",stopBilling:true,requestedBy:ME.id||"",requestedAt:now,...(ok?{approvedBy:ME.id||"",approvedAt:now}:{})};
     if(await patchDoc("tenants",{...t,susp})){closeModal();toast(ok?t.name+" suspended. You can now move them out after verification.":"Suspension request sent for approval")}};
 }
 function formEndService(kind,id){
@@ -6018,9 +6063,9 @@ document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.c
     await abBillTenants(ids,m);setTimeout(()=>abUnbilledModal(m),500)}
   else if(a==="abTen"){e.preventDefault();const id=b.dataset.id;closeModal();setTimeout(()=>formTenant(id),60)}});
 /* ===== move-in bills and landlord reports =====
-   A move-in bill belongs on the report for the move-in month. When that report was already sent (the tenant was
-   recorded late), it goes on the next report that has not been sent, so the landlord sees the deposit and rent. */
-function mvReportMonth(unitId,m0){const pid=(propOf(get("units",unitId))||{}).id,cur=todayStr.slice(0,7);let m=m0;while(pid&&m<cur&&(lrep(pid,m)||{}).sentAt)m=monthAdd(m,1);return m}
+   A new tenant's first bill (deposit and that month's rent) is for the month they move in or are recorded, or the
+   next month when that is after the 10th (mvBillMonth, next to the add-tenant form). Older move-in bills recorded
+   after their month's report went out are listed on the open report so they can be moved onto it. */
 /* move-in bills issued after their month's report had been sent (recorded before this rule existed) */
 function llLateBills(pid,m){return S.invoices.filter(i=>{if(!i.moveInBill||i.reversed||i.movedTo||i.month>=m)return false;if((get("units",i.unitId)||{}).propertyId!==pid)return false;const r=lrep(pid,i.month)||{};return !!r.sentAt&&(i.issueDate||"")>r.sentAt})}
 function llLateCard(pid,m){if(!(ME.admin||can("landlords")))return "";if((lrep(pid,m)||{}).sentAt)return "";const xs=llLateBills(pid,m);if(!xs.length)return "";
@@ -6031,11 +6076,35 @@ function llLateCard(pid,m){if(!(ME.admin||can("landlords")))return "";if((lrep(p
 async function llMoveLate(id,m){const i=get("invoices",id);if(!i)return;const t=get("tenants",i.tenantId)||{},info=CATS[i.cat]||CATS[catOf(i)]||CATS.rent,nid=m+"_"+i.tenantId+info.suf+"_mi";
   if(get("invoices",nid)){toast("This bill was already moved");return}noReserve={};
   const lines=(i.lines||[]).map(l=>({...l,desc:l.kind==="deposit"||/\d{4}/.test(l.desc||"")?l.desc:(l.desc||"")+" ("+monthLabel(i.month)+")"}));
-  const n={...i,id:nid,month:m,no:nextNo(info.pre),lines,movedFrom:i.month,movedFromId:i.id};delete n.reversed;delete n.reversedAt;delete n.reverseReason;
-  const old={...i,reversed:true,reversedAt:todayStr,reverseReason:`Moved to the ${monthLabel(m)} landlord report as ${n.no}: the ${monthLabel(i.month)} report had already been sent`,movedTo:nid};
-  if(await submit("invoices",`Move ${i.no} (${t.name||""}) to the ${monthLabel(m)} landlord report`,[{op:"set",col:"invoices",obj:old},{op:"set",col:"invoices",obj:n}],"invoices"))toast(`${i.no} moved to the ${monthLabel(m)} report as ${n.no}`)}
+  const n={...i,id:nid,month:m,lines,movedFrom:i.month};
+  if(await submit("invoices",`Move ${i.no} (${t.name||""}) to the ${monthLabel(m)} landlord report`,[{op:"del",col:"invoices",id:i.id},{op:"set",col:"invoices",obj:n}],"invoices"))toast(`${i.no} moved to the ${monthLabel(m)} report`)}
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="llMoveLate"]');if(!b)return;e.preventDefault();const i=get("invoices",b.dataset.id),m=b.dataset.m;if(!i)return;
-  askConfirm(`Move ${esc(i.no)} (KES ${n0(i.total)}) from ${esc(monthLabel(i.month))} to the ${esc(monthLabel(m))} landlord report? The ${esc(monthLabel(i.month))} copy is cancelled and a new bill is issued for ${esc(monthLabel(m))} with the same lines, so the tenant's balance does not change.`,"Move bill",()=>llMoveLate(i.id,m))});
+  askConfirm(`Move ${esc(i.no)} (KES ${n0(i.total)}) from ${esc(monthLabel(i.month))} to the ${esc(monthLabel(m))} landlord report? The bill keeps its number and lines and moves to ${esc(monthLabel(m))}, so the tenant's statement stays clean and their balance does not change.`,"Move bill",()=>llMoveLate(i.id,m))});
+
+/* ===== suspended tenants: their own tab under Tenants ===== */
+const suspList=()=>S.tenants.filter(t=>t.susp&&(t.susp.status==="approved"||t.susp.status==="pending"));
+function vSuspTenants(){const C=compute(),q=(filters.tenantQ||"").toLowerCase();
+  const rows=suspList().map(t=>{const u=get("units",t.unitId),p=propOf(u)||{},b=C.ten[t.id]?C.ten[t.id].balance:0;return {t,u,p,b}})
+    .filter(r=>(filters.code==="all"||(r.u&&r.u.propertyId===filters.code))&&(!q||(r.t.name+" "+(r.t.phone||"")+" "+(r.p.code||"")+" "+unitName(r.u)).toLowerCase().includes(q)))
+    .sort((a,b)=>(b.t.active-a.t.active)||(b.t.susp.from||b.t.susp.requestedAt||"").localeCompare(a.t.susp.from||a.t.susp.requestedAt||""));
+  const now=rows.filter(r=>r.t.active),owe=rows.reduce((s,r)=>s+Math.max(0,r.b),0);
+  return `<div class="pagehead"><h1>Tenants</h1><div class="row"><input class="inline" id="tq" placeholder="Search name, phone, code or house" value="${esc(filters.tenantQ)}" aria-label="Search suspended tenants">${can("tenants")?`<button class="btn primary" data-a="suspPick">Suspend a tenant</button>`:""}</div>
+   <p>Suspended tenants are not billed and do not show as "not yet billed". Check the house, keys, deposit and balance, then move them out or reinstate them.</p></div>
+  ${tenantSeg()}${codeChips()}
+  <div class="tiles"><div class="tile"><span class="k">Suspended now</span><span class="v">${now.filter(r=>suspOn(r.t)).length}</span><span class="s">Still in the house</span></div>
+   <div class="tile"><span class="k">Waiting for approval</span><span class="v">${now.filter(r=>suspPending(r.t)).length}</span><span class="s">Suspension requests</span></div>
+   <div class="tile ${owe>0?"alert":""}"><span class="k">Owed by suspended tenants</span><span class="v">${n0(owe)}</span><span class="s">${rows.filter(r=>r.b>0).length} with a balance</span></div></div>
+  <div class="card"><div class="tw">${rows.length?`<table><thead><tr><th>Code</th><th>House</th><th>Tenant</th><th>Phone</th><th>Reason</th><th>Suspended from</th><th>Move-out</th><th class="num">Balance</th><th>Status</th><th></th></tr></thead><tbody>
+   ${rows.map(({t,u,p,b})=>`<tr><td><span class="code">${esc(p.code||"—")}</span></td><td><strong>${esc(unitName(u))}</strong></td><td>${esc(t.name)}</td><td>${esc(t.phone||"")}</td><td>${esc(t.susp.reason||"")}${t.susp.note?`<span class="sub">${esc(t.susp.note)}</span>`:""}</td>
+    <td>${fmtDate(t.susp.from||(t.susp.approvedAt||t.susp.requestedAt||"").slice(0,10))}</td><td>${t.active?(t.susp.until?"Expected "+fmtDate(t.susp.until):""):"Moved out "+fmtDate(t.moveOut||"")}</td><td class="num"><strong>${b<0?"("+n0(-b)+")":n0(b)}</strong></td>
+    <td>${!t.active?'<span class="pill p-mute">Moved out</span>':suspPending(t)?'<span class="pill">Waiting for approval</span>':'<span class="pill p-warn">Suspended</span>'}</td>
+    <td class="num" style="white-space:nowrap"><button class="btn sm" data-a="stmt" data-id="${t.id}">Statement</button> ${t.active?tenantSuspBtns(t).replace(/^<span class="pill[^>]*>[^<]*<\/span>\s*/,""):""}</td></tr>`).join("")}</tbody></table>`
+   :`<div class="empty">No suspended tenants${filters.code!=="all"?" in this property":""}. Use "Suspend a tenant" to record one, including tenants you suspended earlier.</div>`}</div></div>`}
+function formSuspPick(){const ts=S.tenants.filter(t=>t.active&&!suspOn(t)&&!suspPending(t)).sort((a,b)=>sortUnits(get("units",a.unitId)||{label:""},get("units",b.unitId)||{label:""}));
+  openModal("Suspend a tenant",`<form id="fSp" class="fg"><div class="f full"><label for="sp-t">Tenant</label><select id="sp-t" required><option value="">Choose the house and tenant</option>${ts.map(t=>{const u=get("units",t.unitId),p=propOf(u)||{};return `<option value="${t.id}">${esc([p.code,unitName(u)].filter(Boolean).join(" ")+" · "+t.name)}</option>`}).join("")}</select></div></form>`,
+   `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fSp" type="submit">Next</button>`);
+  document.getElementById("fSp").onsubmit=e=>{e.preventDefault();const id=document.getElementById("sp-t").value;if(!id)return;closeModal();setTimeout(()=>formSuspend(id),60)}}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="suspPick"]');if(!b)return;e.preventDefault();formSuspPick()});
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
