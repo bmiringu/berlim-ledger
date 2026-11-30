@@ -6010,8 +6010,8 @@ function abUnbilledModal(m){const L=abUnbilled(m),may=ME.admin||can("invoices"),
   if(!L.length){closeModal();toast("Every tenant is billed for "+monthLabel(m));return}
   openModal("Not yet billed for "+esc(monthLabel(m)),`<p style="margin:0 0 10px">${L.length===1?"This tenant has":L.length+" tenants have"} no ${esc(monthLabel(m))} rent bill.</p>
    <div class="tw"><table><thead><tr><th>Tenant</th><th>House</th><th>Why</th><th></th></tr></thead><tbody>${L.map(x=>`<tr><td><b>${esc(x.t.name||"")}</b>${x.t.phone?`<span class="sub">${esc(x.t.phone)}</span>`:""}</td><td style="white-space:nowrap">${esc([x.p.code,x.u?unitName(x.u):"?"].filter(Boolean).join(" "))}</td><td style="min-width:220px">${esc(x.why)}</td>
-    <td style="white-space:nowrap">${x.billable&&may?`<button class="btn sm primary" data-a="abBill1" data-id="${esc(x.t.id)}" data-m="${m}">Bill now</button> `:""}<button class="btn sm" data-a="abTen" data-id="${esc(x.t.id)}">Open tenant</button></td></tr>`).join("")}</tbody></table></div>`,
-   `<button class="btn" data-a="close">Close</button>${nb>1&&may?`<button class="btn primary" data-a="abBillAll" data-m="${m}">Bill all ${nb} now</button>`:""}`)}
+    <td><div style="display:flex;flex-direction:column;gap:6px">${x.billable&&may?`<button class="btn sm primary" data-a="abBill1" data-id="${esc(x.t.id)}" data-m="${m}">Bill now</button>`:""}<button class="btn sm" data-a="abTen" data-id="${esc(x.t.id)}">Open tenant</button></div></td></tr>`).join("")}</tbody></table></div>`,
+   `<button class="btn" data-a="close">Close</button>${nb>1&&may?`<button class="btn primary" data-a="abBillAll" data-m="${m}">Bill all ${nb} now</button>`:""}`,true)}
 document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;
   if(a==="abBill1"||a==="abBillAll"){e.preventDefault();b.disabled=true;const m=b.dataset.m;const ids=a==="abBill1"?[b.dataset.id]:abUnbilled(m).filter(x=>x.billable).map(x=>x.t.id);
     await abBillTenants(ids,m);setTimeout(()=>abUnbilledModal(m),500)}
