@@ -1123,6 +1123,15 @@ html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-trac
 .ll-stmt-doc table.sheet td:first-child{white-space:nowrap}
 .ll-stmt-doc table.sheet td:nth-child(6){word-break:break-all;max-width:170px;font-size:10.5px}
 .ll-stmt-doc .lrsum tr.tot td{font-weight:700;border-top:2px solid #0F1E3A}
+
+.owed-note{border-left:4px solid #B4232A;background:#FBEDEC;padding:10px 14px;border-radius:6px;margin:10px 0 12px;font-size:13px}
+.owed-note table{width:100%;max-width:520px;border-collapse:collapse;margin:6px 0 4px}
+.owed-note td{padding:3px 0;border:0;vertical-align:top}
+.owed-note td.num{text-align:right;white-space:nowrap;padding-left:16px}
+.owed-note tr.tot td{border-top:1px solid rgba(180,35,42,.35);font-weight:700;padding-top:5px}
+.owed-note .sub{display:block;color:#6b5a5a;font-size:12px}
+.owed-sub{font-weight:400;font-size:11.5px;line-height:1.35}
+.owed-sub span{display:block;white-space:nowrap}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -1258,6 +1267,39 @@ function toast(msg){let box=document.getElementById("toasts");if(!box){box=docum
 
 /* ---------- ledger maths: payments settle the oldest invoice first ---------- */
 const invAmt=i=>i.reversed?0:(+i.total||0);
+/* How payments are applied to bills. Each payment first pays the rent of the month it was made in, then the oldest unpaid
+   amounts (within a month: rent, then water, garbage and other charges, then late payment penalties). Credit notes count as
+   payments on their date. Gives, for every bill, what is paid and what is left of its rent, other charges and penalty. */
+let _alMemo={k:null,v:null};
+const AL_ORDER={rent:0,other:1,pen:2};
+function allocAll(){
+  const k=[S.invoices,S.payments,S.invoices.length,S.payments.length,DV];
+  if(_alMemo.k&&k.every((x,i)=>x===_alMemo.k[i]))return _alMemo.v;
+  const byT={},payT={},inv={},dated={};
+  for(const i of S.invoices)(byT[i.tenantId]||(byT[i.tenantId]=[])).push(i);
+  for(const p of S.payments)(payT[p.tenantId]||(payT[p.tenantId]=[])).push(p);
+  for(const tid of new Set([...Object.keys(byT),...Object.keys(payT)])){const B=[],pays=[];
+    for(const i of byT[tid]||[]){const amt=invAmt(i),P={paid:0,parts:{rent:0,other:0,pen:0},left:{rent:0,other:0,pen:0}};inv[i.id]=P;
+      if(amt<0){P.paid=amt;pays.push({date:i.issueDate||(i.month+"-01"),amount:-amt});continue}
+      if(!(amt>0))continue;let rent=0,pen=0;
+      if(!i.adj)for(const l of i.lines||[]){const a=+l.amount||0;if(l.kind==="rent")rent+=a;else if(l.kind==="penalty")pen+=a}
+      rent=Math.max(0,rent);pen=Math.max(0,pen);let other=amt-rent-pen;if(other<0){rent+=other;other=0;if(rent<0){pen=Math.max(0,pen+rent);rent=0}}
+      P.parts={rent,other,pen};P.left={rent,other,pen};const m=i.adj?"0000-00":i.month;
+      for(const part of ["rent","other","pen"])if(P.parts[part]>0.0001)B.push({id:i.id,m,part,a:i.adj?0:1,o:AL_ORDER[part]})}
+    B.sort((a,b)=>a.m.localeCompare(b.m)||a.a-b.a||a.o-b.o);
+    for(const p of payT[tid]||[])pays.push({date:p.date||"",amount:+p.amount||0});
+    pays.sort((a,b)=>a.date.localeCompare(b.date));
+    for(const p of pays){let amt=p.amount;if(!(amt>0))continue;const pm=p.date.slice(0,7);
+      const take=b=>{const P=inv[b.id],x=Math.min(amt,P.left[b.part]);if(!(x>0))return;P.left[b.part]-=x;P.paid+=x;amt-=x;(dated[b.id]||(dated[b.id]=[])).push({d:p.date,amt:x,part:b.part})};
+      for(const b of B){if(amt<=0.0001)break;if(b.part==="rent"&&b.m===pm)take(b)}
+      for(const b of B){if(amt<=0.0001)break;take(b)}}}
+  _alMemo={k,v:{inv,dated}};return _alMemo.v}
+/* what a tenant still owes, split: arrears from before month curM (rent and other charges), curM's rent, curM's other charges, and late payment penalties of any month */
+function owedParts(tid,curM){curM=curM||todayStr.slice(0,7);const A=allocAll(),R={prev:0,rent:0,other:0,pen:0,prevBy:{}};
+  for(const i of S.invoices){if(i.tenantId!==tid)continue;const a=A.inv[i.id];if(!a)continue;const L=a.left,m=i.adj?"0000-00":i.month;
+    R.pen+=L.pen;if(m<curM){const x=L.rent+L.other;R.prev+=x;if(x>0.5)R.prevBy[m]=(R.prevBy[m]||0)+x}else{R.rent+=L.rent;R.other+=L.other}}
+  for(const k of ["prev","rent","other","pen"])R[k]=Math.round(R[k]);R.total=R.prev+R.rent+R.other+R.pen;
+  R.prevList=Object.keys(R.prevBy).sort().filter(m=>R.prevBy[m]>0.5).map(m=>({m,amt:Math.round(R.prevBy[m]),label:m==="0000-00"?"Before the system":monthShort(m)}));return R}
 let _cmp={k:null,v:null};
 function compute(){
   const k=[S.invoices,S.payments,S.tenants,S.invoices.length,S.payments.length,S.tenants.length,DV];
@@ -1269,8 +1311,9 @@ function compute(){
     const invs=(byT[t.id]||[]).slice().sort((a,b)=>a.month.localeCompare(b.month));
     const paidTotal=payT[t.id]||0;
     let pool=paidTotal,billed=0;
+    const AL=allocAll();
     for(const i of invs){
-      const amt=invAmt(i);billed+=amt;const paid=Math.min(pool,amt);pool-=paid;const bal=amt-paid;
+      const amt=invAmt(i);billed+=amt;const paid=amt<0?amt:Math.min(amt,(AL.inv[i.id]||{}).paid||0);const bal=amt-paid;
       let st=i.reversed?"Reversed":bal<=0?"Paid":paid>0?"Partial":"Unpaid";
       if(bal>0&&todayStr>i.dueDate)st="Overdue";
       inv[i.id]={paid,bal,status:st};
@@ -1507,7 +1550,7 @@ function vTenants(){
   ${propMoneyCard(filters.code,month)}
   <div class="card"><div class="tw">${list.length?`<table><thead><tr><th>Code</th><th>House number</th><th>House tenant</th><th>Phone number</th><th>Unit type</th><th class="num">Rent</th><th class="num">Deposit held</th><th class="num">Balance</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(t=>{const u=get("units",t.unitId),p=propOf(u)||{},b=C.ten[t.id]?C.ten[t.id].balance:0;const st=!t.active?"Moved out":suspOn(t)?"Suspended":b>0?"Arrears":b<0?"Credit":"Clear";
-   return `<tr><td><span class="code">${esc(p.code||"—")}</span></td><td><strong>${esc(unitName(u))}</strong></td><td>${esc(t.name)}${t.email?`<span class="sub">${esc(t.email)}</span>`:""}</td><td>${esc(t.phone||"")}</td><td>${esc(u?u.type||"":"")}</td><td class="num">${u?n0(u.rent):""}</td><td class="num">${n0(t.deposit)}</td><td class="num"><strong>${b<0?"("+n0(-b)+")":n0(b)}</strong></td><td>${pill(st)}</td>
+   return `<tr><td><span class="code">${esc(p.code||"—")}</span></td><td><strong>${esc(unitName(u))}</strong></td><td>${esc(t.name)}${t.email?`<span class="sub">${esc(t.email)}</span>`:""}</td><td>${esc(t.phone||"")}</td><td>${esc(u?u.type||"":"")}</td><td class="num">${u?n0(u.rent):""}</td><td class="num">${n0(t.deposit)}</td><td class="num"><strong>${b<0?"("+n0(-b)+")":n0(b)}</strong>${b>0.5?`<span class="sub owed-sub">${owedShort(owedParts(t.id)).split(" · ").map(x=>`<span>${x}</span>`).join("")}</span>`:""}</td><td>${pill(st)}</td>
    <td class="num" style="white-space:nowrap"><button class="btn sm" data-a="stmt" data-id="${t.id}">Statement</button> <button class="btn sm ${leaseStatus(t)==="Signed"?"":"gold"}" data-a="lease" data-id="${t.id}" title="${leaseStatus(t)==="Signed"?"Agreement signed "+fmtDate(t.lease.signedDate):"No signed agreement recorded"}">Agreement${leaseStatus(t)==="Signed"?" ✓":""}</button> ${can("tenants")?` <button class="btn sm" data-a="tenant" data-id="${t.id}">Edit</button> ${tenantSuspBtns(t)}`:(canApproveTenantSusp()?tenantSuspBtns(t):"")}</td></tr>`}).join("")}
   </tbody></table>`:`<div class="empty">No tenants match. Add your properties and houses first, then add tenants to the vacant houses.</div>`}</div></div>`;
 }
@@ -1974,7 +2017,7 @@ function statementHTML(tid,yrArg){
   const rows=[...bf,...SL.rows],last=yr==="all"||yr===curYear()||yr>=D.rows.slice(-1).map(r=>r.d.slice(0,4))[0];
   const owing=r=>{if(!r.inv)return "";const c=C.inv[r.inv];return c&&c.bal>0.5?` <span class="pill p-bad" style="font-size:10px">Unpaid KES ${n0(c.bal)}</span>`:""};
   return `<div class="doc">${docHead("Statement",fmtDate(todayStr))}<div class="meta"><div><h4>Tenant</h4><strong>${esc(t.name)}</strong><br>House ${esc(unitName(u))}, ${esc(p.code||"")} ${esc(p.name||"")}<br>${esc(t.phone||"")}${t.email?"<br>"+esc(t.email):""}</div><div style="text-align:right"><h4>Account</h4>M-Pesa account ${esc(acctFor(u))}<br>Deposit held: KES ${n0(t.deposit)}</div></div>
-   ${yr!=="all"?`<p style="margin:12px 0 0;font-weight:600">Statement for ${yr}</p>`:""}${arrearsNoteHTML(tid,balance)}
+   ${yr!=="all"?`<p style="margin:12px 0 0;font-weight:600">Statement for ${yr}</p>`:""}${owedNoteHTML(tid,balance)}
    <table class="stmt"><thead><tr><th>Date</th><th>Ref. no.</th><th>Description</th><th class="num">Charged</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead><tbody>${rows.map(r=>`<tr${r.bf?' style="background:#FBF3E4;font-weight:600"':""}><td style="white-space:nowrap">${r.bf?"":fmtDate(r.d)}</td><td style="white-space:nowrap">${esc(r.ref)}</td><td>${esc(r.desc)}${owing(r)}</td><td class="num">${r.dr?n0(r.dr):""}</td><td class="num">${r.cr?n0(r.cr):""}</td><td class="num">${balTxt(r.bal)}</td></tr>`).join("")||`<tr><td colspan="6" class="empty">No transactions in ${esc(yr)}.</td></tr>`}</tbody>
    <tfoot>${last?`<tr><td colspan="5">${balance>0?"Amount owing":balance<0?"In credit":"Account clear"}</td><td class="num">KES ${n0(Math.abs(balance))}</td></tr>`:`<tr><td colspan="5">Balance carried forward to ${+yr+1}</td><td class="num">${balTxt(SL.close)}</td></tr>`}</tfoot></table>
    <div class="pay"><strong>How to pay:</strong> M-Pesa → Lipa na M-Pesa → Paybill <strong>${esc(S.settings.paybill)}</strong>, Account <strong>${esc(acctFor(u))}</strong>.</div>
@@ -4389,6 +4432,12 @@ function stmtSlice(D,yr){if(yr==="all")return {rows:D.rows,open:0,close:D.balanc
   const before=D.rows.filter(r=>r.d.slice(0,4)<yr),inYr=D.rows.filter(r=>r.d.slice(0,4)===yr);
   const open=before.length?before[before.length-1].bal:0,close=inYr.length?inYr[inYr.length-1].bal:open;
   return {rows:inYr,open,close}}
+/* the tenant's balance split into arrears from earlier months, this month's rent, other charges and late payment penalties */
+function owedNoteHTML(tid,balance){if(!(balance>0))return "";const R=owedParts(tid),cm=monthLabel(todayStr.slice(0,7));
+  const rows=[[`Arrears from before ${cm}`,R.prev,R.prevList.length?R.prevList.map(x=>`${x.label} ${n0(x.amt)}`).join(" · "):""],[`${cm} rent`,R.rent,""],[`${cm} water, garbage and other charges`,R.other,""],["Late payment penalties",R.pen,""]].filter(r=>r[1]>0);
+  if(!rows.length)return arrearsNoteHTML(tid,balance);
+  return `<div class="owed-note"><strong>Where the balance of KES ${n0(balance)} comes from</strong><table>${rows.map(r=>`<tr><td>${esc(r[0])}${r[2]?`<span class="sub">${esc(r[2])}</span>`:""}</td><td class="num">${n0(r[1])}</td></tr>`).join("")}<tr class="tot"><td>Total owing</td><td class="num">${n0(R.total)}</td></tr></table><span class="sub">Each payment pays that month's rent first, then the oldest amounts owing.</span></div>`}
+function owedShort(R){return [R.prev?"Arrears "+n0(R.prev):"",R.rent?"Rent "+n0(R.rent):"",R.other?"Other "+n0(R.other):"",R.pen?"Penalty "+n0(R.pen):""].filter(Boolean).join(" · ")}
 function arrearsNoteHTML(tid,balance,onlyCat){if(!(balance>0))return "";const a=arrearsByMonth(tid,onlyCat);if(!a.length)return "";
   return `<div style="border-left:4px solid #B4232A;background:#FBEDEC;padding:10px 14px;border-radius:6px;margin:10px 0 12px;font-size:13px"><strong>Where the balance of KES ${n0(balance)} comes from:</strong> unpaid amounts by month, oldest first<br>${esc(arrList(a))}</div>`}
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;
@@ -4405,7 +4454,8 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
    on landlord reports - office expenses.
    ===================================================================== */
 let _allocMemo={dv:-1,v:null};
-function payAlloc(){if(_allocMemo.dv===DV)return _allocMemo.v;const A={},CO={rent:0,garbage:1,util:2,misc:3};
+function payAlloc(){return allocAll().dated}
+function payAllocOld(){if(_allocMemo.dv===DV)return _allocMemo.v;const A={},CO={rent:0,garbage:1,util:2,misc:3};
   const byT={},payT={};for(const i of S.invoices)(byT[i.tenantId]||(byT[i.tenantId]=[])).push(i);for(const p of S.payments)(payT[p.tenantId]||(payT[p.tenantId]=[])).push(p);
   for(const tid in byT){const q=byT[tid].filter(i=>invAmt(i)>0).sort((a,b)=>a.month.localeCompare(b.month)||(b.adj?1:0)-(a.adj?1:0)||(CO[catOf(a)]??4)-(CO[catOf(b)]??4)).map(i=>({id:i.id,left:invAmt(i)}));let qi=0;
     for(const p of (payT[tid]||[]).slice().sort((a,b)=>(a.date||"").localeCompare(b.date||""))){let amt=+p.amount||0;
@@ -5758,8 +5808,9 @@ function vAccounts(){
      <div class="kpis"><div class="kpi"><span>Money in accounts</span><b>${n0(cash)}</b><em>M-Pesa, bank and cash at ${fmtDate(per.to)}</em></div>
       <div class="kpi"><span>Held for others</span><b>${n0(held)}</b><em>Landlords, deposits, service charge, VAT, buyers</em></div>
       <div class="kpi ${cash-held<0?"bad":""}"><span>Company's own money</span><b>${cash-held<0?"("+n0(held-cash)+")":n0(cash-held)}</b><em>${cash-held<0?"Less cash than is owed to others":"Cash left after what is owed to others"}</em></div>
-      <div class="kpi"><span>Tenants owe</span><b>${n0(owing)}</b><em>Billed and not yet paid</em></div>
+      <div class="kpi"><span>Tenants owe</span><b>${n0(owing)}</b><em>${per.to>=todayStr?(()=>{const O=owedTotals();return esc(owedShort(O.all))+(O.ahead?" · less "+n0(O.ahead)+" paid ahead":"")})()||"Billed and not yet paid":"Billed and not yet paid"}</em></div>
       <div class="kpi ${inc-exp<0?"bad":"good"}"><span>${inc-exp<0?"Loss":"Profit"}, ${esc(per.label.trim())}</span><b>${n0(Math.abs(inc-exp))}</b><em>Income ${n0(inc)} less expenses ${n0(exp)}</em></div></div>
+     ${per.to>=todayStr?owedCardHTML():""}
      <p class="hint" style="margin:-6px 0 0">Balances here are what the records say. If money was paid out (to landlords, staff or suppliers) and not recorded, the accounts show more than the bank does. Compare each account with its statement on the Cashbook tab to find what is missing.</p>
      <div class="card"><div class="ch"><h2>Money accounts</h2><span class="hint">Opening and closing balances for ${esc(per.label.trim())}</span></div><div class="tw"><table><thead><tr><th>Account</th><th class="num">Opening</th><th class="num">Money in</th><th class="num">Money out</th><th class="num">Closing</th></tr></thead><tbody>${GL_BANKS.map(row).join("")}</tbody>
       <tfoot><tr><td>Total</td><td class="num">${n0(GL_BANKS.reduce((s,a)=>s+open(a),0))}</td><td class="num">${n0(GL_BANKS.reduce((s,a)=>s+(T.dr[a]||0),0))}</td><td class="num">${n0(GL_BANKS.reduce((s,a)=>s+(T.cr[a]||0),0))}</td><td class="num">${n0(cash)}</td></tr></tfoot></table></div>
@@ -6289,6 +6340,15 @@ async function penOffAfterPay(tids){if(mode!=="cloud"||!tids.size)return;
   if(ME.admin){await fixPenalties();return}
   const off=penaltyFixes().filter(i=>i._penOff&&tids.has(i.tenantId));if(!off.length)return;off.forEach(i=>delete i._penOff);
   const n=await saveMany("invoices",off);if(n)toast(`Late penalty removed from ${off.map(i=>i.no).join(", ")}: paid by the due date`)}
+/* ---------- Accounts: what tenants owe, split into arrears, this month's rent, other charges and late penalties ---------- */
+function owedTotals(){const cm=todayStr.slice(0,7),by={},all={prev:0,rent:0,other:0,pen:0,total:0};let ahead=0;
+  for(const t of S.tenants){const b=(compute().ten[t.id]||{}).balance||0;if(b<-0.5)ahead-=b;if(!(b>0.5))continue;const R=owedParts(t.id,cm),u=get("units",t.unitId),P=propOf(u)||{},k=P.id||"_";
+    const x=by[k]||(by[k]={p:P,prev:0,rent:0,other:0,pen:0,total:0,n:0,ex:0});for(const f of ["prev","rent","other","pen","total"]){x[f]+=R[f];all[f]+=R[f]}x.n++;if(!t.active)x.ex+=R.total}
+  return {cm,by,all,ahead:Math.round(ahead)}}
+function owedCardHTML(){const O=owedTotals(),cm=monthLabel(O.cm),rows=Object.values(O.by).sort((a,b)=>(a.p.code||"~").localeCompare(b.p.code||"~"));if(!rows.length)return "";
+  return `<div class="card"><div class="ch"><h2>What tenants owe</h2><span class="hint">From the tenant accounts, as at ${fmtDate(todayStr)}. Each payment pays that month's rent first, then the oldest amounts owing.${O.ahead?` Tenants in credit have paid KES ${n0(O.ahead)} ahead; the Tenants owe figure above is after taking that off.`:""}</span></div><div class="tw"><table><thead><tr><th>Property</th><th class="num">Arrears from before ${esc(cm)}</th><th class="num">${esc(cm)} rent</th><th class="num">Water, garbage, other</th><th class="num">Late payment penalties</th><th class="num">Total owing</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr><td><span class="code">${esc(r.p.code||"-")}</span> ${esc(r.p.name||"No property")}<span class="sub">${r.n} tenant${r.n===1?"":"s"}${r.ex?" · KES "+n0(r.ex)+" from tenants who moved out":""}</span></td><td class="num">${n0(r.prev)}</td><td class="num">${n0(r.rent)}</td><td class="num">${n0(r.other)}</td><td class="num">${n0(r.pen)}</td><td class="num"><strong>${n0(r.total)}</strong></td></tr>`).join("")}</tbody>
+   <tfoot><tr><td><strong>Total</strong></td><td class="num"><strong>${n0(O.all.prev)}</strong></td><td class="num"><strong>${n0(O.all.rent)}</strong></td><td class="num"><strong>${n0(O.all.other)}</strong></td><td class="num"><strong>${n0(O.all.pen)}</strong></td><td class="num"><strong>${n0(O.all.total)}</strong></td></tr></tfoot></table></div></div>`}
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
