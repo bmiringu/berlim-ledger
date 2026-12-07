@@ -3327,22 +3327,22 @@ async function shareLandlordPDF(pid){
 /* ---------- render & routing ---------- */
 /* ===== SMS (Mspace) — texts are queued in the "sms" collection; the Berlim Homes Google Apps Script sends them ===== */
 const SMS_DEFAULTS={on:false,billMsg:true,payMsg:true,utilMsg:true,llMsg:true,remind:true,remindAt:"5, 1",late:true,auto:true,
-  tplBill:"Dear Tenant,\nYour Rent for {month} is KES {rent}\n{others}\n{totalLine}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
+  tplBill:"Dear {name},\nYour Rent for {month} is KES {rent}\n{others}\n{totalLine}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
   tplPay:"Dear {name},\n{code} House {house}: payment of KES {amount} received.\n{balanceText}\n\nThank you.\n{company}",
-  tplRemind:"Dear Tenant,\nYour Rent for {month} is KES {rent}\n{others}\n{totalLine}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
+  tplRemind:"Dear {name},\nYour Rent for {month} is KES {rent}\n{others}\n{totalLine}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
   tplLate:"Dear {name},\n{code} House {house}: your balance of KES {balance} was due on {due}.\nPlease pay today.\n\nPaybill {paybill}, Account {account}\n{company} {phone}"};
 const SMS_OLD={tplPay:"Dear {name}, we have received KES {amount} for House {house} ({code}). Receipt {receipt}. {balanceText}. Thank you. {company}",tplRemind:"Dear {name}, reminder: your rent for {month} is due on {due}. Amount due KES {balance}. Pay via M-Pesa Paybill {paybill}, Account {account}. {company} {phone}",tplLate:"Dear {name}, your balance of KES {balance} for House {house} ({code}) was due on {due} and is now late. Please pay today via Paybill {paybill}, Account {account}. {company} {phone}"};
 const SMS_OLD2={tplPay:"Dear {name}, we have received KES {amount} for House {house} ({code}). Receipt {receipt}. {balanceText} Thank you. {company}",tplRemind:"Dear {name}, reminder: your {month} bill is due on {due}: {items}. Total due KES {balance}. Pay via M-Pesa Paybill {paybill}, Account {account}. {company} {phone}",tplLate:"Dear {name}, your balance of KES {balance} for House {house} ({code}) was due on {due} and is now late ({items}). Please pay today via Paybill {paybill}, Account {account}. {company} {phone}"};
 const SMS_OLD3={tplPay:"Dear {name},\nPayment received: KES {amount}\nHouse {house} ({code})\nReceipt: {receipt}\n{balanceText}\nThank you.\n{company}",tplRemind:"Dear {name},\nReminder: your {month} bill is due on {due}.\n{items}\nTotal due: KES {balance}\nPaybill {paybill}, Account {account}\n{company} {phone}",tplLate:"Dear {name},\nYour balance of KES {balance} for House {house} ({code}) was due on {due}.\nPlease pay today.\nPaybill {paybill}, Account {account}\n{company} {phone}"};
 const SMS_BILL_OLD="Dear {name},\n{code} House {house}, {month} bill is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}";
-const SMS_BILL_OTHER="Dear Tenant,\nYour {month} bill for House {house} is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}";
+const SMS_BILL_OTHER="Dear {name},\nYour {month} bill for House {house} is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}";
 const smsCfg=()=>{const c={...SMS_DEFAULTS,...(S.settings.sms||{})};if(c.tplBill===SMS_BILL_OLD)c.tplBill=SMS_DEFAULTS.tplBill;if(c.tplRemind===SMS_BILL_OLD)c.tplRemind=SMS_DEFAULTS.tplRemind;for(const k in SMS_OLD)if(c[k]===SMS_OLD[k]||c[k]===SMS_OLD2[k]||c[k]===SMS_OLD3[k])c[k]=SMS_DEFAULTS[k];if(c.tplPay)c.tplPay=c.tplPay.split("\n").filter(l=>!/\{receipt\}/.test(l)).join("\n").replace(/\s*Receipt\s*\{receipt\}\.?/g,"");return c};
 const smsReady=()=>!!window.FB_BUILD&&mode==="cloud";
 function smsPhone(ph){const n=waNum(ph);return /^254(7|1)\d{8}$/.test(n)?n:""}
 function smsDueDate(p,m){return m+"-"+String(dueDayOf(p)).padStart(2,"0")}
 function smsVars(t,extra){
   const u=get("units",t.unitId)||{},p=propOf(u)||{},C=compute(),b=C.ten[t.id]?C.ten[t.id].balance:0,s=S.settings,m=todayStr.slice(0,7);
-  return {name:(t.name||"").split(" ")[0]||t.name||"",fullname:t.name||"",house:unitName(u),code:p.code||"",property:p.name||"",
+  return {name:/^name not/i.test(t.name||"")||!String(t.name||"").trim()?"Tenant":String(t.name).trim().split(/[ /]/)[0],fullname:t.name||"",house:unitName(u),code:p.code||"",property:p.name||"",
     balance:n0(Math.max(0,b)),balanceText:b>0?"Balance: KES "+n0(b):"",items:typeof itemsFor==="function"?itemsFor(t,m):"",
     month:MN[+m.slice(5)-1]+" "+m.slice(0,4),due:fmtDate(smsDueDate(pForT(t,p),m)),paybill:cfg(p).paybill||s.paybill||"",account:acctFor(u),
     company:"Berlim Homes Ltd",phone:(s.phone||"").split("/")[0].trim(),...(extra||{})};
@@ -3879,7 +3879,7 @@ function utilSmsText(b){
   const t=get("tenants",b.tenantId)||{},u=get("units",b.unitId)||{},P=propOf(u)||{},v=smsVars(t);
   const ls=(b.lines||[]).filter(l=>!l.rev&&(+l.amount||0)-(+l.reversedAmt||0)>0).map(l=>({...l,net:(+l.amount||0)-(+l.reversedAmt||0),nm:SMS_NM[l.kind]||String(l.desc||"").replace(/,.*$/,"")}));
   const tot=ls.reduce((x,l)=>x+l.net,0),one=ls.length===1,what=one?ls[0].nm:"Utility";
-  const rows=["Dear Tenant,",`Your ${monthLabel(b.month)} bill for House ${unitName(u)} is KES ${n0(tot)}`];
+  const rows=[`Dear ${/^name not/i.test(t.name||"")||!t.name?"Tenant":String(t.name).split(/[ /]/)[0]},`,`Your ${monthLabel(b.month)} bill for House ${unitName(u)} is KES ${n0(tot)}`];
   for(const l of ls){rows.push("");
     rows.push(`${l.nm}: KES ${n0(l.net)}`);
     if(l.open!=null)rows.push(`Previous reading: ${n0(l.open)}`,`Current reading: ${n0(l.close)}`,`Units used: ${n0(l.units)}`,`Rate per unit: KES ${n0(l.rate)}`)}
@@ -4099,7 +4099,7 @@ function invoiceSmsText(i){
   if(catOf(i)==="util"&&typeof utilSmsText==="function")return utilSmsText(i);
   const t=get("tenants",i.tenantId)||{},u=get("units",i.unitId||t.unitId)||{},P=propOf(u)||{},prior=priorBal(t,[i.id]),due=tenBal(t);
   const rentAmt=netLines(i).filter(l=>l.kind==="rent").reduce((s,l)=>s+(+l.amt||0),0);
-  const rows=["Dear Tenant,",rentAmt?`Your Rent for ${monthLabel(i.month)} is KES ${n0(rentAmt)}`:`Your ${monthLabel(i.month)} bill for House ${unitName(u)} is KES ${n0(due)}`,""];
+  const rows=[`Dear ${/^name not/i.test(t.name||"")||!t.name?"Tenant":String(t.name).split(/[ /]/)[0]},`,rentAmt?`Your Rent for ${monthLabel(i.month)} is KES ${n0(rentAmt)}`:`Your ${monthLabel(i.month)} bill for House ${unitName(u)} is KES ${n0(due)}`,""];
   for(const l of netLines(i))if(!(rentAmt&&l.kind==="rent"))rows.push(`${SMS_NM[l.kind]||String(l.desc||"").replace(/,.*$/,"")}: KES ${n0(l.amt)}`);
   if(prior)rows.push(`Previous balance: KES ${n0(prior)}`);
   if(rentAmt&&due>0&&Math.round(due)!==Math.round(rentAmt))rows.push(`Total due: KES ${n0(due)}`);
