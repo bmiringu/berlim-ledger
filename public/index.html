@@ -1110,6 +1110,19 @@ html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-trac
 #mvPay{width:100%;border-collapse:collapse;margin-bottom:8px}#mvPay th{font-size:12px;font-weight:600;color:var(--muted);text-align:left;padding:4px}#mvPay td{padding:4px;vertical-align:middle}
 #mvPay input,#mvPay select{width:100%;min-width:0}#mvPay td:last-child{width:40px}
 @media (max-width:700px){#mvPay thead{display:none}#mvPay tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}#mvPay td{padding:0}}
+
+.ll-lock{display:flex;gap:10px;align-items:flex-start;background:#EEF2F8;border-left:4px solid var(--navy);color:var(--ink,#1a2233);padding:10px 14px;border-radius:6px;margin:0 0 12px;font-size:13.5px;line-height:1.45}
+.ll-lock svg{flex:none;color:var(--navy);margin-top:1px}
+.ll-owe{border-left:4px solid #B4232A;background:#FBEDEC;padding:10px 14px;border-radius:6px;margin:0 0 12px;font-size:13px}
+.ll-stmt .ch{flex-wrap:wrap;gap:8px}
+.ll-stmt td .sub{display:block}
+.ll-stmt tr.ll-open td{color:var(--muted);font-style:italic}
+.ll-stmt-doc .lrsum{margin-top:14px}
+.ll-stmt-doc table.sheet{min-width:0!important;width:100%;font-size:11.5px}
+.ll-stmt-doc table.sheet th,.ll-stmt-doc table.sheet td{padding:6px 5px}
+.ll-stmt-doc table.sheet td:first-child{white-space:nowrap}
+.ll-stmt-doc table.sheet td:nth-child(6){word-break:break-all;max-width:170px;font-size:10.5px}
+.ll-stmt-doc .lrsum tr.tot td{font-weight:700;border-top:2px solid #0F1E3A}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -2144,7 +2157,7 @@ document.addEventListener("click",async e=>{
   else if(a==="remit")formRemit(id,el.dataset.prop);
   else if(a==="lded")formLded(id,el.dataset.prop);
   else if(a==="llSettle")llSettle(id);
-  else if(a==="delRemit"){const r=get("remits",id);askConfirm(`Delete this remittance of ${kes(r.amount)}?`,"Delete",async()=>{await submit("remits","Delete remittance "+kes(r.amount),[{op:"del",col:"remits",id}],"landlords")})}
+  else if(a==="delRemit"){const r=get("remits",id);askConfirm(`Delete this remittance of ${kes(r.amount)}?${llLockOf(r.propertyId,r.month)&&remitsFor(r.propertyId,r.month).length===1?" The "+monthLabel(r.month)+" report is locked because of this payment; it opens again once the payment is deleted.":""}`,"Delete",async()=>{if(await submit("remits","Delete remittance "+kes(r.amount),[{op:"del",col:"remits",id}],"landlords"))await llUnlockIfUnpaid(r.propertyId,r.month,r.id)})}
   else if(a==="delLded"){const r=get("ldeds",id);askConfirm(`Delete the deduction "${esc(r.desc)}" of ${kes(r.amount)}?`,"Delete",async()=>{await submit("ldeds","Delete landlord deduction "+kes(r.amount),[{op:"del",col:"ldeds",id}],"landlords")})}
   else if(a==="llDl"){const p=get("properties",id);dlFile(`Landlord-statement-${p.code}-${month}.html`.replace(/[^\w.-]+/g,"-"),standalone("Landlord statement "+p.code+" "+monthLabel(month),llStatementHTML(id,month)))}
   else if(a==="llCsv"){const p=get("properties",id);dlFile(`Landlord-statement-${p.code}-${month}.csv`,llCSV(id,month))}
@@ -2274,7 +2287,7 @@ async function submit(_col,summary,ops,perm){
   if(await applyOps(ops)){toast("Saved: "+summary);return "done"}return false;
 }
 async function applyOps(ops){
-  noReserve={};const newPays=[],newRemits=[];
+  noReserve={};const newPays=[],newRemits=[],payT=new Set();
   for(const o of ops){
     if(o.op==="del"){if(!await remove(o.col,o.id))return false;continue}
     const obj={...o.obj};
@@ -2282,10 +2295,12 @@ async function applyOps(ops){
     const isNewPay=o.col==="payments"&&!get("payments",obj.id),isNewRemit=o.col==="remits"&&!get("remits",obj.id);
     if(!await save(o.col,obj))return false;
     if(mode==="cloud"){const arr=S[o.col],i=arr.findIndex(x=>x.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);DV++}
-    if(isNewPay)newPays.push(obj);if(isNewRemit)newRemits.push(obj);
+    if(isNewPay)newPays.push(obj);if(isNewRemit)newRemits.push(obj);if(o.col==="payments"&&obj.tenantId)payT.add(obj.tenantId);
   }
   for(const p of newPays){try{await smsOnPayment(p)}catch(e){}}
   for(const r of newRemits){try{await smsLandlordPaid(r)}catch(e){}}
+  for(const r of newRemits){try{await llLockMonth(r.propertyId,r.month,"paid")}catch(e){}}
+  if(payT.size){try{await penOffAfterPay(payT)}catch(e){}}
   return true;
 }
 function applyRoleChrome(){
@@ -2763,7 +2778,7 @@ function wireMoveInBill(){
 /* the first bill's month for a new tenant: the month of the later of move-in and recording, or the next month when that is after the 10th; never a month whose landlord report has gone out */
 const MV_CUTOFF=10;
 function mvBillMonth(unitId,moveIn,rec){const mi=moveIn||todayStr,r=rec||todayStr,d=mi>r?mi:r;let m=d.slice(0,7);if(+d.slice(8,10)>MV_CUTOFF)m=monthAdd(m,1);
-  const pid=(propOf(get("units",unitId))||{}).id;for(let g=0;g<24&&pid&&(lrep(pid,m)||{}).sentAt;g++)m=monthAdd(m,1);return m}
+  const pid=(propOf(get("units",unitId))||{}).id;for(let g=0;g<24&&pid&&llClosed(pid,m);g++)m=monthAdd(m,1);return m}
 function moveInInvoices(t){
   t.recordedAt=t.recordedAt||todayStr;
   const box=document.getElementById("mvBill");if(!box||!document.getElementById("mv-on")||!document.getElementById("mv-on").checked)return [];
@@ -2848,6 +2863,7 @@ function formLded(id,pid){
      `<button class="btn" data-a="close">Cancel</button><button class="btn primary" type="submit" form="fLd">Save deduction</button>`);
     document.getElementById("fLd").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
       const obj={...x,month:d.month,amount:+d.amount,desc:d.desc.trim(),ref:d.ref.trim()};
+      {const msg=llLockMsg(x.propertyId,d.month)||llLockMsg(x.propertyId,x.month);if(msg){toast(msg);return}}
       if(await submit("ldeds",`Landlord deduction ${kes(obj.amount)}: ${obj.desc}`,[{op:"set",col:"ldeds",obj}],"landlords"))closeModal()};
     return}
   const P=get("properties",pid)||{},prevM=monthAdd(month,-1),prev=S.ldeds.filter(d=>d.propertyId===pid&&d.month===prevM);
@@ -2883,6 +2899,7 @@ function formLded(id,pid){
     if(!lines.length){err.textContent="Enter at least one deduction.";return}
     const bad=lines.find(l=>!l.desc||!(l.amount>0));if(bad){err.textContent=`Each line needs both "what for" and an amount${bad.desc?` (check "${bad.desc}")`:""}.`;return}
     const total=lines.reduce((s,l)=>s+l.amount,0);
+    {const msg=llLockMsg(pid,m);if(msg){err.textContent=msg;return}}
     if(await submit("ldeds",`${lines.length} landlord deduction${lines.length>1?"s":""} for ${P.code||""} ${monthShort(m)}: ${kes(total)}`,lines.map(l=>({op:"set",col:"ldeds",obj:{id:uid(),propertyId:pid,month:m,...l}})),"landlords"))closeModal()};
   body.querySelector(".ld-d").focus();
 }
@@ -3057,14 +3074,13 @@ function vLandlordAccount(pid){
   const L=landlordMonth(pid,month,llPartOf(pid)),p=L.p,ph=waNum(p.landlordPhone),Lp=landlordOf(pid);
   const fm=firstMonthOf(pid),llys=[];for(let y=+fm.slice(0,4);y<=+curYear();y++)llys.push(String(y));
   const lyw=filters.llYear||month.slice(0,4),lyr=lyw==="all"||llys.includes(lyw)?lyw:curYear();
-  const hist=[];{const from=lyr==="all"?fm:lyr+"-01",to=lyr==="all"||lyr===curYear()?todayStr.slice(0,7):lyr+"-12";for(let m=to;m>=from;m=monthAdd(m,-1)){const H=landlordMonth(pid,m,llPartOf(pid));if(!H.total&&!H.forwarded&&m!==month)continue;hist.push({m,H})}}
   const llOwe=[];for(let m=todayStr.slice(0,7);m>=fm;m=monthAdd(m,-1)){const H=landlordMonth(pid,m,llPartOf(pid)),o=Math.round(H.forward-H.forwarded);if(o>0)llOwe.unshift({label:monthShort(m),amt:o})}
   return `<div class="pagehead"><h1><span class="code big">${esc(p.code)}</span> ${esc(p.name)}: ${monthLabel(month)} landlord report</h1>
    <div class="row">${downloads?`<button class="btn" data-a="llPdfDl" data-id="${pid}">Download PDF</button><button class="btn" data-a="llCsv" data-id="${pid}">Export to Excel</button>`:""}<button class="btn primary" data-a="llPdfShare" data-id="${pid}">Send PDF on WhatsApp</button>${ph?`<a class="btn" href="${waLink(p.landlordPhone,llText(pid,month))}" target="_blank" rel="noopener">WhatsApp text summary</a>`:""}<button class="btn" data-a="llCopy" data-id="${pid}">Copy summary</button>
    ${Lp?`<button class="btn" data-a="landlord" data-id="${Lp.id}">Landlord profile</button><button class="btn" data-a="agreement" data-id="${Lp.id}">Agreement</button>`:`<button class="btn" data-a="landlord" data-prop="${pid}">Add landlord profile</button>`}
-   <button class="btn" data-a="commRates" data-id="${pid}">Commission rates</button><button class="btn" data-a="llNote" data-id="${pid}">Notes and prepared by</button><button class="btn ${L.rep.sentAt?"":"gold"}" data-a="llSent" data-id="${pid}">${L.rep.sentAt?"Sent "+fmtDate(L.rep.sentAt):"Mark report as sent"}</button><button class="btn" data-a="lded" data-prop="${pid}">Add deduction</button><button class="btn gold" data-a="llIssue" data-id="${pid}">${L.inv?"Reissue":"Issue"} commission invoice</button><button class="btn primary" data-a="remit" data-prop="${pid}">Record amount forwarded</button></div>
+   <button class="btn" data-a="commRates" data-id="${pid}">Commission rates</button>${L.locked?"":`<button class="btn" data-a="llNote" data-id="${pid}">Notes and prepared by</button>`}<button class="btn ${L.rep.sentAt?"":"gold"}" data-a="llSent" data-id="${pid}">${L.rep.sentAt?"Sent "+fmtDate(L.rep.sentAt):"Mark report as sent"}</button>${L.locked?"":`<button class="btn" data-a="lded" data-prop="${pid}">Add deduction</button>`}<button class="btn gold" data-a="llIssue" data-id="${pid}">${L.inv?"Reissue":"Issue"} commission invoice</button><button class="btn primary" data-a="remit" data-prop="${pid}">Record amount forwarded</button></div>
    <p>${esc(p.landlord||"Landlord not named")}${p.landlordPhone?" · "+esc(p.landlordPhone):""}${p.landlordPay?" · Pay to "+esc(p.landlordPay):""}${!p.landlordPhone?` · <button class="link" data-a="prop" data-id="${pid}">Add the landlord's phone</button> to send reports on WhatsApp`:""}</p></div>
-  ${llLateCard(pid,month)}${llPartBar(pid)}${llSeg()}${propSearch("ll")}
+  ${llLockBanner(pid,month,L)}${llLateCard(pid,month)}${llPartBar(pid)}${llSeg()}${propSearch("ll")}
   <div class="tiles"><div class="tile"><span class="k">Total collection</span><span class="v">${n0(L.total)}</span><span class="s">Received in ${monthShort(month)}</span></div>
    <div class="tile"><span class="k">Total deductions</span><span class="v">${n0(L.totalDed)}</span><span class="s">Commission ${n0(L.fees)}${L.inv?", invoice "+esc(L.inv.no):""}</span></div>
    <div class="tile"><span class="k">To forward landlord</span><span class="v">${n0(L.forward)}</span><span class="s">For ${monthShort(month)}</span></div>
@@ -3075,11 +3091,8 @@ function vLandlordAccount(pid){
   <div class="card"><div class="cb">${llStatementHTML(pid,month)}</div></div>
   ${llDedCard(pid,month)}
   ${llInvoicesCard(pid,month)}
-  <div class="card"><div class="ch"><h2>Monthly reports${lyr!=="all"?", "+lyr:""}</h2><span style="color:var(--muted);font-size:13px">Each month on its own; click a month to open its report</span></div>
-   <div class="cb" style="padding-bottom:0">${yearTabs(llys,lyr,"llYr",pid)}${llOwe.length?`<div style="border-left:4px solid #B4232A;background:#FBEDEC;padding:10px 14px;border-radius:6px;margin:0 0 12px;font-size:13px"><strong>Not yet forwarded to the landlord: KES ${n0(llOwe.reduce((x,a)=>x+a.amt,0))}</strong>, by month, oldest first. Record amounts forwarded to clear them.<br>${esc(arrList(llOwe))}</div>`:""}</div>
-   <div class="tw"><table><thead><tr><th>Month</th><th class="num">Total collection</th><th class="num">Deductions</th><th class="num">To forward</th><th class="num">Forwarded</th><th>Status</th></tr></thead><tbody>
-   ${hist.map(({m,H})=>`<tr><td><button class="link" data-a="llMonth" data-id="${m}">${monthLabel(m)}</button></td><td class="num">${n0(H.total)}</td><td class="num">${n0(H.totalDed)}</td><td class="num"><strong>${n0(H.forward)}</strong></td><td class="num">${n0(H.forwarded)}</td><td>${H.forward<=0?pill("Clear"):H.forwarded>=H.forward?pill("Paid"):H.forwarded>0?pill("Partial"):`<span class="pill p-warn">To forward</span>`} ${H.rep.sentAt?`<span class="pill p-info">Sent</span>`:""}</td></tr>`).join("")}
-   </tbody></table></div></div>
+  ${llOwe.length?`<div class="ll-owe"><strong>Not yet paid to the landlord: KES ${n0(llOwe.reduce((x,a)=>x+a.amt,0))}</strong>, by month, oldest first. Record amounts forwarded to clear them.<br>${esc(arrList(llOwe))}</div>`:""}
+  ${llStmtCard(pid,llys,lyr)}
   <div class="grid2">
    <div class="card"><div class="ch"><h2>Amounts forwarded</h2></div><div class="tw">${S.remits.filter(r=>r.propertyId===pid).length?`<table><thead><tr><th>For</th><th>Date paid</th><th>Method</th><th>Code</th><th class="num">Amount</th><th></th></tr></thead><tbody>
     ${S.remits.filter(r=>r.propertyId===pid).sort((a,b)=>(b.month+b.date).localeCompare(a.month+a.date)).map(r=>`<tr><td>${monthShort(r.month)}</td><td>${fmtDate(r.date)}</td><td>${esc(r.method||"")}</td><td><strong>${esc(r.ref||"")}</strong></td><td class="num">${n0(r.amount)}</td><td class="num" style="white-space:nowrap"><button class="btn sm" data-a="remit" data-id="${r.id}">Edit</button> <button class="btn sm danger" data-a="delRemit" data-id="${r.id}">Delete</button></td></tr>`).join("")}</tbody></table>`:`<div class="empty">No amounts forwarded recorded yet.</div>`}</div></div>
@@ -3093,7 +3106,7 @@ function formLlNote(pid){const r=lrep(pid,month)||{},p=get("properties",pid)||{}
    <div class="f"><label for="ln-p">Report prepared by</label><input id="ln-p" name="preparedBy" value="${esc(r.preparedBy||S.settings.preparedBy||(ME.staff&&ME.staff.label)||"")}"></div></form>`,
    `<button class="btn" data-a="close">Cancel</button><button class="btn primary" type="submit" form="fLn">Save</button>`);
   document.getElementById("fLn").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
-    if(await submit("lreports",`Notes for ${p.code} ${monthShort(month)} landlord report`,[{op:"set",col:"lreports",obj:{id:month+"_"+pid,propertyId:pid,month,note:d.note.trim(),preparedBy:d.preparedBy.trim()}}],"landlords"))closeModal()}}
+    if(await submit("lreports",`Notes for ${p.code} ${monthShort(month)} landlord report`,[{op:"set",col:"lreports",obj:{...(lrep(pid,month)||{}),id:month+"_"+pid,propertyId:pid,month,note:d.note.trim(),preparedBy:d.preparedBy.trim()}}],"landlords"))closeModal()}}
 
 /* ---------- management agreement, following the Berlim Homes template ---------- */
 Object.assign(AGR_DEF,{signatory:"Bernard K.M",signatoryTitle:"Director",witness:"",remitDay:10,reportDay:10,noticeMonths:2,lettingPct:50,evictionFee:"",termMonths:12,poBox:"38766"});
@@ -3147,7 +3160,7 @@ function agreementHTML(l){
 /* landlord report: each house's charges for the month (rent as per house), no B/f, no penalties, no paid amounts */
 const LR_COLS=[["deposit","Deposit"],["water","Water"],["elec","Electricity"],["garbage","Garbage"],["service","Service charge"],["other","Other charges"],["rent","Rent Amounts (Kes)"]];
 const lrVal=(ch,c)=>c[0]==="other"?(ch.other||0)+(ch.manual||0):(ch[c[0]]||0);
-function landlordMonthAll(pid,m){
+function landlordMonthLive(pid,m){
   const R=monthReport(pid,m),p=R.p,inv=llInv(pid,m),rep=lrep(pid,m)||{};
   const rows=R.rows.map(r=>{const ch={};if(r.t)Object.entries(r.chL||r.ch).forEach(([k,v])=>{if(k!=="penalty"&&(k!=="garbage"||p.garbageToLandlord))ch[k]=v});return {...r,lch:ch,ltot:Object.values(ch).reduce((s,v)=>s+v,0)}});
   const cols=LR_COLS.filter(c=>c[0]==="rent"||rows.some(r=>lrVal(r.lch,c)));
@@ -3314,14 +3327,16 @@ async function shareLandlordPDF(pid){
 /* ---------- render & routing ---------- */
 /* ===== SMS (Mspace) — texts are queued in the "sms" collection; the Berlim Homes Google Apps Script sends them ===== */
 const SMS_DEFAULTS={on:false,billMsg:true,payMsg:true,utilMsg:true,llMsg:true,remind:true,remindAt:"5, 1",late:true,auto:true,
-  tplBill:"Dear {name},\n{code} House {house}, {month} bill is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
+  tplBill:"Dear Tenant,\nYour Rent for {month} is KES {rent}\n{others}\n{totalLine}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
   tplPay:"Dear {name},\n{code} House {house}: payment of KES {amount} received.\n{balanceText}\n\nThank you.\n{company}",
-  tplRemind:"Dear {name},\n{code} House {house}, {month} bill is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
+  tplRemind:"Dear Tenant,\nYour Rent for {month} is KES {rent}\n{others}\n{totalLine}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}",
   tplLate:"Dear {name},\n{code} House {house}: your balance of KES {balance} was due on {due}.\nPlease pay today.\n\nPaybill {paybill}, Account {account}\n{company} {phone}"};
 const SMS_OLD={tplPay:"Dear {name}, we have received KES {amount} for House {house} ({code}). Receipt {receipt}. {balanceText}. Thank you. {company}",tplRemind:"Dear {name}, reminder: your rent for {month} is due on {due}. Amount due KES {balance}. Pay via M-Pesa Paybill {paybill}, Account {account}. {company} {phone}",tplLate:"Dear {name}, your balance of KES {balance} for House {house} ({code}) was due on {due} and is now late. Please pay today via Paybill {paybill}, Account {account}. {company} {phone}"};
 const SMS_OLD2={tplPay:"Dear {name}, we have received KES {amount} for House {house} ({code}). Receipt {receipt}. {balanceText} Thank you. {company}",tplRemind:"Dear {name}, reminder: your {month} bill is due on {due}: {items}. Total due KES {balance}. Pay via M-Pesa Paybill {paybill}, Account {account}. {company} {phone}",tplLate:"Dear {name}, your balance of KES {balance} for House {house} ({code}) was due on {due} and is now late ({items}). Please pay today via Paybill {paybill}, Account {account}. {company} {phone}"};
 const SMS_OLD3={tplPay:"Dear {name},\nPayment received: KES {amount}\nHouse {house} ({code})\nReceipt: {receipt}\n{balanceText}\nThank you.\n{company}",tplRemind:"Dear {name},\nReminder: your {month} bill is due on {due}.\n{items}\nTotal due: KES {balance}\nPaybill {paybill}, Account {account}\n{company} {phone}",tplLate:"Dear {name},\nYour balance of KES {balance} for House {house} ({code}) was due on {due}.\nPlease pay today.\nPaybill {paybill}, Account {account}\n{company} {phone}"};
-const smsCfg=()=>{const c={...SMS_DEFAULTS,...(S.settings.sms||{})};for(const k in SMS_OLD)if(c[k]===SMS_OLD[k]||c[k]===SMS_OLD2[k]||c[k]===SMS_OLD3[k])c[k]=SMS_DEFAULTS[k];if(c.tplPay)c.tplPay=c.tplPay.split("\n").filter(l=>!/\{receipt\}/.test(l)).join("\n").replace(/\s*Receipt\s*\{receipt\}\.?/g,"");return c};
+const SMS_BILL_OLD="Dear {name},\n{code} House {house}, {month} bill is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}";
+const SMS_BILL_OTHER="Dear Tenant,\nYour {month} bill for House {house} is KES {balance}\n\n{items}\n\nPay by {due}\nPaybill {paybill}, Account {account}\n{company}";
+const smsCfg=()=>{const c={...SMS_DEFAULTS,...(S.settings.sms||{})};if(c.tplBill===SMS_BILL_OLD)c.tplBill=SMS_DEFAULTS.tplBill;if(c.tplRemind===SMS_BILL_OLD)c.tplRemind=SMS_DEFAULTS.tplRemind;for(const k in SMS_OLD)if(c[k]===SMS_OLD[k]||c[k]===SMS_OLD2[k]||c[k]===SMS_OLD3[k])c[k]=SMS_DEFAULTS[k];if(c.tplPay)c.tplPay=c.tplPay.split("\n").filter(l=>!/\{receipt\}/.test(l)).join("\n").replace(/\s*Receipt\s*\{receipt\}\.?/g,"");return c};
 const smsReady=()=>!!window.FB_BUILD&&mode==="cloud";
 function smsPhone(ph){const n=waNum(ph);return /^254(7|1)\d{8}$/.test(n)?n:""}
 function smsDueDate(p,m){return m+"-"+String(dueDayOf(p)).padStart(2,"0")}
@@ -3332,6 +3347,11 @@ function smsVars(t,extra){
     month:MN[+m.slice(5)-1]+" "+m.slice(0,4),due:fmtDate(smsDueDate(pForT(t,p),m)),paybill:cfg(p).paybill||s.paybill||"",account:acctFor(u),
     company:"Berlim Homes Ltd",phone:(s.phone||"").split("/")[0].trim(),...(extra||{})};
 }
+/* the rent part of a month's bill for the rent message: {rent}, the other charges as {others}, and a total line when they differ */
+function rentSmsVars(t,m,total,rentIfNone){const invs=S.invoices.filter(i=>i.tenantId===t.id&&i.month===m&&!i.adj&&!i.reversed);
+  let rent=invs.flatMap(netLines).filter(l=>l.kind==="rent").reduce((s,l)=>s+(+l.amt||0),0);if(!rent&&!invs.some(i=>catOf(i)==="rent"))rent=+rentIfNone||0;
+  const others=String(itemsFor(t,m)||"").split("\n").filter(x=>x.trim()&&!/^Rent:/.test(x)).join("\n");
+  return {rent:n0(rent),rentAmt:rent,others,totalLine:others||Math.round(+total||0)!==Math.round(rent)?"Total due: KES "+n0(+total||0):""}}
 function smsFill(tpl,v){const out=[];for(const raw of String(tpl||"").replace(/\r/g,"").split("\n")){if(!raw.trim()){out.push("");continue}
   const l=raw.replace(/\{(\w+)\}/g,(m,k)=>v[k]!=null?String(v[k]):m).replace(/\(\s*\)/g,"").replace(/:\s*\./g,".").replace(/[ \t]+/g," ").replace(/\s+([.,;])/g,"$1").replace(/\.\s*\./g,".").replace(/^:\s*/,"").trim();
   if(l&&l!==".")out.push(...l.split("\n"))}
@@ -3365,7 +3385,7 @@ function smsDueList(kind,force){
       if(force)n=at.findIndex((d,i)=>days<=d&&(i===at.length-1||days>at[i+1]))+1||1;
       else{const i=at.findIndex((d,k)=>days<=d&&(k===at.length-1||days>at[k+1]));if(i<0)continue;n=i+1}
       const id="remind"+n+"-"+dm+"-"+t.id;if(get("sms",id))continue;
-      out.push({t,b:amt,id,n,vars:{balance:n0(amt),due:fmtDate(due),month:MN[+dm.slice(5)-1]+" "+dm.slice(0,4),items:itemsFor(t,dm)||("Rent: KES "+n0(+((u||{}).rent)||0))}});
+      out.push({t,b:amt,id,n,vars:{balance:n0(amt),due:fmtDate(due),month:MN[+dm.slice(5)-1]+" "+dm.slice(0,4),items:itemsFor(t,dm)||("Rent: KES "+n0(+((u||{}).rent)||0)),...rentSmsVars(t,dm,amt,(u||{}).rent)}});
     }else{
       if(b<=0)continue;
       const m=todayStr.slice(0,7),due=smsDueOn(p,m),late=dPlus(due,graceOf(p)+1),since=dDiff(todayStr,late);
@@ -3423,11 +3443,11 @@ function smsCard(){
     <div class="f"><label for="sm-rd">Send reminders this many days before the due day</label><input id="sm-rd" name="remindAt" value="${esc(c.remindAt??"5, 1")}" placeholder="5, 1"><span class="hint">Separate with commas. "5, 1" = two reminders, 5 days and 1 day before. "7, 3, 0" = three, the last on the due day. Each property uses its own due day.</span></div>
     <div class="f full">${chk("late","Late notice the day after the grace period ends (each property's own dates)")}</div>
     <div class="f full">${chk("auto","Send reminders and late notices automatically when the ledger is opened (once per tenant per month)")}</div>
-    <div class="f full"><label for="sm-tb">Monthly bill message (1st of the month, 8:00 am)</label><textarea id="sm-tb" name="tplBill" rows="7">${esc(c.tplBill||SMS_DEFAULTS.tplBill)}</textarea></div>
+    <div class="f full"><label for="sm-tb">Monthly rent message (1st of the month, 8:00 am)</label><textarea id="sm-tb" name="tplBill" rows="7">${esc(c.tplBill||SMS_DEFAULTS.tplBill)}</textarea></div>
     <div class="f full"><label for="sm-tp">Payment received message</label><textarea id="sm-tp" name="tplPay" rows="7">${esc(c.tplPay)}</textarea></div>
     <div class="f full"><label for="sm-tr">Reminder message</label><textarea id="sm-tr" name="tplRemind" rows="7">${esc(c.tplRemind)}</textarea></div>
     <div class="f full"><label for="sm-tl">Late notice message</label><textarea id="sm-tl" name="tplLate" rows="7">${esc(c.tplLate)}</textarea>
-     <span class="hint">Fill-ins: {name} {fullname} {house} {code} {property} {amount} {receipt} {balance} {balanceText} {items} (each charge this month: rent, water, electricity, service charge, penalties, balance b/f) {month} {due} {paybill} {account} {company} {phone}. Tenants who have paid ahead are only thanked; their credit is not mentioned. One SMS is 160 characters; longer texts cost 2.</span></div>
+     <span class="hint">Fill-ins: {name} {fullname} {house} {code} {property} {amount} {receipt} {balance} {balanceText} {items} (each charge this month: rent, water, electricity, service charge, penalties, balance b/f) {rent} (this month's rent) {others} (the other charges) {totalLine} ("Total due: KES …" when there are other charges) {month} {due} {paybill} {account} {company} {phone}. Tenants who have paid ahead are only thanked; their credit is not mentioned. One SMS is 160 characters; longer texts cost 2.</span></div>
     <div class="full row"><button class="btn primary" type="submit">Save SMS settings</button><button class="btn" type="button" data-a="smsNotice">Send a notice</button><button class="btn" type="button" data-a="smsCompose">Custom message</button><button class="btn" type="button" data-a="smsRemindNow">Send reminders now</button><span class="hint" id="smsMsg"></span></div>
    </form></div></div>
    <div class="card"><div class="ch"><h2>Texts sent</h2></div><div class="tw">${log.length?`<table><thead><tr><th>When</th><th>Tenant</th><th>Phone</th><th>Type</th><th>Message</th><th>Status</th></tr></thead><tbody>
@@ -3859,9 +3879,9 @@ function utilSmsText(b){
   const t=get("tenants",b.tenantId)||{},u=get("units",b.unitId)||{},P=propOf(u)||{},v=smsVars(t);
   const ls=(b.lines||[]).filter(l=>!l.rev&&(+l.amount||0)-(+l.reversedAmt||0)>0).map(l=>({...l,net:(+l.amount||0)-(+l.reversedAmt||0),nm:SMS_NM[l.kind]||String(l.desc||"").replace(/,.*$/,"")}));
   const tot=ls.reduce((x,l)=>x+l.net,0),one=ls.length===1,what=one?ls[0].nm:"Utility";
-  const rows=[`Dear ${/^name not/i.test(t.name||"")||!t.name?"Tenant":String(t.name).split(/[ /]/)[0]},`,`${P.code||""} House ${unitName(u)}, ${monthLabel(b.month)} ${what} bill is KES ${n0(tot)}`];
+  const rows=["Dear Tenant,",`Your ${monthLabel(b.month)} bill for House ${unitName(u)} is KES ${n0(tot)}`];
   for(const l of ls){rows.push("");
-    if(!one)rows.push(l.open!=null?`${l.nm}: KES ${n0(l.net)}`:`${l.nm}: KES ${n0(l.net)}`);
+    rows.push(`${l.nm}: KES ${n0(l.net)}`);
     if(l.open!=null)rows.push(`Previous reading: ${n0(l.open)}`,`Current reading: ${n0(l.close)}`,`Units used: ${n0(l.units)}`,`Rate per unit: KES ${n0(l.rate)}`)}
   rows.push("",`Pay by ${fmtDate(b.dueDate)}`,`Paybill {paybill}, Account {account}`,"{company}");
   return smsLines(rows,v);
@@ -4078,9 +4098,11 @@ const tenBal=t=>{const c=compute().ten[t.id];return c?Math.max(0,Math.round(c.ba
 function invoiceSmsText(i){
   if(catOf(i)==="util"&&typeof utilSmsText==="function")return utilSmsText(i);
   const t=get("tenants",i.tenantId)||{},u=get("units",i.unitId||t.unitId)||{},P=propOf(u)||{},prior=priorBal(t,[i.id]),due=tenBal(t);
-  const rows=[`Dear ${/^name not/i.test(t.name||"")||!t.name?"Tenant":String(t.name).split(/[ /]/)[0]},`,`${P.code||""} House ${unitName(u)}, ${monthLabel(i.month)} bill is KES ${n0(due)}`,""];
-  for(const l of netLines(i))rows.push(`${SMS_NM[l.kind]||String(l.desc||"").replace(/,.*$/,"")}: KES ${n0(l.amt)}`);
+  const rentAmt=netLines(i).filter(l=>l.kind==="rent").reduce((s,l)=>s+(+l.amt||0),0);
+  const rows=["Dear Tenant,",rentAmt?`Your Rent for ${monthLabel(i.month)} is KES ${n0(rentAmt)}`:`Your ${monthLabel(i.month)} bill for House ${unitName(u)} is KES ${n0(due)}`,""];
+  for(const l of netLines(i))if(!(rentAmt&&l.kind==="rent"))rows.push(`${SMS_NM[l.kind]||String(l.desc||"").replace(/,.*$/,"")}: KES ${n0(l.amt)}`);
   if(prior)rows.push(`Previous balance: KES ${n0(prior)}`);
+  if(rentAmt&&due>0&&Math.round(due)!==Math.round(rentAmt))rows.push(`Total due: KES ${n0(due)}`);
   if(due<=0)rows.push("","Already covered by your payments. Thank you.");
   if(due>0)rows.push("",`Pay by ${fmtDate(i.dueDate)}`,`Paybill {paybill}, Account {account}`);
   rows.push("{company}");
@@ -4182,11 +4204,11 @@ async function fixMovedOut(){if(moFixed||mode!=="cloud"||!ME.admin)return;moFixe
 
 
 /* ===== every landlord deduction editable for the month ===== */
-function llDedCard(pid,m){const L=landlordMonth(pid,m,llPartOf(pid)),sent=!!L.rep.sentAt,ok=can("landlords"),over=L.rep.over||{};
+function llDedCard(pid,m){const L=landlordMonth(pid,m,llPartOf(pid)),sent=!!L.rep.sentAt,ok=can("landlords")&&!L.locked,over=L.rep.over||{};
   const removed=Object.keys(over).filter(k=>!k.endsWith("_desc")&&!k.startsWith("add_")&&+over[k]===0);
   const row=d=>{const act=!ok?"":d.id?`<button class="btn sm" data-a="lded" data-id="${d.id}">Edit</button> <button class="btn sm danger" data-a="delLded" data-id="${d.id}">Delete</button>`:d.ppay?`<button class="btn sm" data-a="ppay" data-id="${d.ppay}">Edit payment</button>`:d.key?`<button class="btn sm" data-a="dedEdit" data-id="${pid}" data-k="${d.key}">Edit</button> <button class="btn sm danger" data-a="dedRemove" data-id="${pid}" data-k="${d.key}">Remove</button>`:"";
     return `<tr><td>${esc(d.desc)}${d.edited?` <span class="pill p-warn">Edited</span><span class="sub">Calculated ${n0(d.calc||0)}</span>`:""}${d.fee?'<span class="sub">Management fee</span>':""}<span class="sub">From ${d.side==="util"?"utilities":"rent"}${d.id&&ok?` · <button class="link" data-a="dedSide" data-id="${d.id}">take from ${d.side==="util"?"rent":"utilities"} instead</button>`:""}</span></td><td class="num">${n0(d.amount)}</td><td class="num" style="white-space:nowrap">${act}</td></tr>`};
-  return `<div class="card"><div class="ch"><h2>Deductions for ${monthLabel(m)}</h2><span style="color:var(--muted);font-size:13px">${sent?"Report already sent: changes will alter a sent report":"Edit any line; changes apply to this month only"}</span>${ok?`<button class="btn sm" data-a="lded" data-prop="${pid}">Add deduction</button>`:""}</div>
+  return `<div class="card"><div class="ch"><h2>Deductions for ${monthLabel(m)}</h2><span style="color:var(--muted);font-size:13px">${L.locked?"Locked: saved when the landlord was paid":sent?"Report already sent: changes will alter a sent report":"Edit any line; changes apply to this month only"}</span>${ok?`<button class="btn sm" data-a="lded" data-prop="${pid}">Add deduction</button>`:""}</div>
    <div class="tw"><table><thead><tr><th>Deduction</th><th class="num">Amount</th><th></th></tr></thead><tbody>${L.ded.map(row).join("")||`<tr><td colspan="3" class="empty">No deductions this month.</td></tr>`}
    ${removed.map(k=>`<tr style="opacity:.6"><td>${esc(DED_NAMES(k))} <span class="pill p-mute">Removed this month</span></td><td class="num">0</td><td class="num">${ok?`<button class="btn sm" data-a="dedReset" data-id="${pid}" data-k="${k}">Restore</button>`:""}</td></tr>`).join("")}</tbody>
    <tfoot><tr><td><strong>Total deductions</strong></td><td class="num"><strong>${n0(L.totalDed)}</strong></td><td></td></tr></tfoot></table></div></div>`}
@@ -4570,7 +4592,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 let penDone=false;
 async function autoPenalties(){
   if(penDone||mode!=="cloud"||!ME.admin)return;penDone=true;const st=S.settings;if(st.autoPenalty===false)return;
-  const from=st.autoPenaltyFrom||todayStr.slice(0,7);if(!st.autoPenaltyFrom)await saveSettings({autoPenaltyFrom:from});
+  const from=st.autoPenaltyFrom||todayStr.slice(0,7);if(!st.autoPenaltyFrom)await saveSettings({...S.settings,autoPenaltyFrom:from});
   await fixPenalties();const objs=penaltyDue(from,todayStr.slice(0,7)).map(addPenalty).filter(Boolean);
   if(objs.length){const n=await saveMany("invoices",objs);toast(`Late penalty added to ${n} rent invoice${n===1?"":"s"} not paid in full by the due day and grace days`)}
   setTimeout(()=>promptPenaltySms().catch(()=>{}),objs.length?1500:300)}
@@ -4579,15 +4601,15 @@ function penaltyBar(){if(!ME.admin)return "";const on=S.settings.autoPenalty!==f
   return `<div class="card"><div class="cb row" style="gap:10px;align-items:center;flex-wrap:wrap"><strong>Late penalties:</strong> ${on?`<span class="pill p-good">Automatic</span> added to rent not paid in full by each property's due day plus grace days${S.settings.autoPenaltyFrom?", from "+monthLabel(S.settings.autoPenaltyFrom)+" bills":""}.`:`<span class="pill p-mute">Manual</span> use "Apply late penalties" each month.`}
    <button class="btn sm" data-a="penAuto">${on?"Switch to manual":"Make automatic"}</button>${waiting?` <span class="pill p-warn">${waiting} waiting</span> <button class="btn sm primary" data-a="penalty">Apply now</button>`:""}${smsReady()&&penaltySmsDocs().length?` <button class="btn sm" data-a="penSms">Text penalty notices (${penaltySmsDocs().length})</button>`:""}<span class="sub" style="width:100%">${dates}. Charged when rent was not paid in full by then, including tenants who paid afterwards. Change amounts and grace days under Edit property.</span></div></div>`}
 document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b||b.dataset.a!=="penAuto"||!ME.admin)return;e.preventDefault();
-  const on=S.settings.autoPenalty!==false;await saveSettings({autoPenalty:!on,autoPenaltyFrom:S.settings.autoPenaltyFrom||todayStr.slice(0,7)});toast(on?"Penalties are now manual":"Penalties are now automatic");penDone=false;if(!on)autoPenalties();render()});
+  const on=S.settings.autoPenalty!==false;await saveSettings({...S.settings,autoPenalty:!on,autoPenaltyFrom:S.settings.autoPenaltyFrom||todayStr.slice(0,7)});toast(on?"Penalties are now manual":"Penalties are now automatic");penDone=false;if(!on)autoPenalties();render()});
 
 
 /* a rent invoice is late if it was not fully paid by the end of its due day plus grace days, even if paid since */
 function penaltyFromNow(i){const t=get("tenants",i.tenantId),u=get("units",i.unitId)||(t&&get("units",t.unitId)),p=propOf(u);const d=new Date(dueDateFor(i.month,pForT(t,p))+"T00:00:00");d.setDate(d.getDate()+graceOf(p));return iso(d)}
 function lateNow(i){const pf=penaltyFromNow(i);if(!(todayStr>pf))return false;if((i.issueDate||"")>pf)return false;
-  const pen=i.lines.filter(l=>l.kind==="penalty").reduce((s,l)=>s+(+l.amount||0),0);return paidBy(i.id,pf)<invAmt(i)-pen-0.5}
+  const pen=i.lines.filter(l=>l.kind==="penalty").reduce((s,l)=>s+(+l.amount||0),0);return onTimePaid(i,pf)<invAmt(i)-pen-0.5}
 function paidLate(i){const pf=penaltyFromNow(i);if(!(todayStr>pf))return false;if(i.lines.some(l=>l.kind==="deposit"))return false;if((i.issueDate||"")>pf)return false;
-  return paidBy(i.id,pf)<invAmt(i)-0.5}
+  return onTimePaid(i,pf)<invAmt(i)-0.5}
 function penaltyDue(fromMonth,toMonth,code){return S.invoices.filter(i=>i.month>=fromMonth&&i.month<=toMonth&&!i.adj&&!i.reversed&&catOf(i)==="rent"&&i.cat!=="misc"&&!i.lines.some(l=>l.kind==="penalty")&&!propEnded(propOf(get("units",i.unitId)),i.month)&&(!code||code==="all"||(get("units",i.unitId)||{}).propertyId===code)&&paidLate(i))}
 function addPenalty(i){const pf=penaltyFor(i);if(!(pf.amt>0))return null;const lines=[...i.lines,{desc:pf.label,qty:1,rate:pf.amt,amount:pf.amt,kind:"penalty",auto:true,addedAt:todayStr,penDate:penaltyDay(i)}];return {...i,lines,total:lines.reduce((s,l)=>s+(+l.amount||0),0)}}
 
@@ -4624,7 +4646,7 @@ function penaltyFixes(){const from=S.settings.autoPenaltyFrom||todayStr.slice(0,
   return out}
 async function fixPenalties(){if(!ME.admin||mode!=="cloud")return 0;const all=penaltyFixes();if(!all.length)return 0;
   const sentIds=new Set(S.sms.map(x=>x.id)),off=all.filter(i=>i._penOff);all.forEach(i=>delete i._penOff);
-  if(off.length){const n2=await saveMany("invoices",off);toast(`Late penalty removed from ${n2} invoice${n2===1?"":"s"}: not late under the tenant's due day`);
+  if(off.length){const n2=await saveMany("invoices",off);toast(`Late penalty removed from ${n2} invoice${n2===1?"":"s"}: paid by the due date`);
     /* tenants who were texted a penalty get a short "please ignore" message (preview first) */
     const docs=off.filter(i=>sentIds.has("pen-"+i.id)&&!sentIds.has("pen0-"+i.id)).map(i=>{const t=get("tenants",i.tenantId);if(!t||!smsPhone(t.phone)||t.noSms)return null;const u=get("units",i.unitId);
       return smsDoc("pen0-"+i.id,t,`Dear ${(t.name||"").trim().split(/\s+/)[0]},\nPlease ignore the late payment penalty we sent for ${unitName(u)}, ${monthLabel(i.month)}. Our mistake.\n\nYour rent is due by ${fmtDate(penaltyFromNow(i))}.\n\nBerlim Homes Ltd`,"penalty-off")}).filter(Boolean);
@@ -6018,7 +6040,8 @@ function abBillSmsDocs(m){const c=smsCfg(),out=[];
     const id="bill-"+m+"-"+t.id;if(get("sms",id))continue;
     const b=tenBal(t);if(b<=0)continue;
     const due=(invs.find(i=>catOf(i)==="rent")||invs[0]).dueDate;
-    out.push(smsDoc(id,t,smsFill(c.tplBill||SMS_DEFAULTS.tplBill,smsVars(t,{balance:n0(b),due:fmtDate(due),month:monthLabel(m),items:itemsFor(t,m)})),"Monthly bill"));
+    const rv=rentSmsVars(t,m,b);
+    out.push(smsDoc(id,t,smsFill(rv.rentAmt?(c.tplBill||SMS_DEFAULTS.tplBill):SMS_BILL_OTHER,smsVars(t,{balance:n0(b),due:fmtDate(due),month:monthLabel(m),items:itemsFor(t,m),...rv})),"Monthly bill"));
   }
   return out}
 const abState=()=>get("sms","_billing")||{};
@@ -6074,8 +6097,8 @@ document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.c
    next month when that is after the 10th (mvBillMonth, next to the add-tenant form). Older move-in bills recorded
    after their month's report went out are listed on the open report so they can be moved onto it. */
 /* move-in bills issued after their month's report had been sent (recorded before this rule existed) */
-function llLateBills(pid,m){return S.invoices.filter(i=>{if(!i.moveInBill||i.reversed||i.movedTo||i.month>=m)return false;if((get("units",i.unitId)||{}).propertyId!==pid)return false;const r=lrep(pid,i.month)||{};return !!r.sentAt&&(i.issueDate||"")>r.sentAt})}
-function llLateCard(pid,m){if(!(ME.admin||can("landlords")))return "";if((lrep(pid,m)||{}).sentAt)return "";const xs=llLateBills(pid,m);if(!xs.length)return "";
+function llLateBills(pid,m){return S.invoices.filter(i=>{if(!i.moveInBill||i.reversed||i.movedTo||i.month>=m)return false;if((get("units",i.unitId)||{}).propertyId!==pid)return false;const r=lrep(pid,i.month)||{},at=[r.sentAt,r.lock&&r.lock.L?r.lock.at.slice(0,10):""].filter(Boolean).sort()[0];return !!at&&(i.issueDate||"")>at})}
+function llLateCard(pid,m){if(!(ME.admin||can("landlords")))return "";if(llClosed(pid,m))return "";const xs=llLateBills(pid,m);if(!xs.length)return "";
   return `<div class="card"><div class="ch"><h2>Added after an earlier report was sent</h2><span class="pill p-warn">${xs.length} not on any report</span></div><div class="cb"><p style="margin:0 0 10px">These move-in bills belong to months whose landlord report had already been sent, so the landlord never saw them. Move them onto this ${esc(monthLabel(m))} report.</p>
    <div class="tw"><table><thead><tr><th>Tenant</th><th>House</th><th>Bill</th><th class="num">Deposit</th><th class="num">Total</th><th></th></tr></thead><tbody>${xs.map(i=>{const t=get("tenants",i.tenantId)||{},dep=(i.lines||[]).filter(l=>l.kind==="deposit"&&!l.rev).reduce((s,l)=>s+(+l.amount||0),0);
     return `<tr><td><b>${esc(t.name||"")}</b><span class="sub">Moved in ${fmtDate(t.moveIn||i.issueDate)}</span></td><td>${esc(unitName(get("units",i.unitId)))}</td><td>${esc(i.no)}<span class="sub">${esc(monthLabel(i.month))} report sent ${fmtDate((lrep(pid,i.month)||{}).sentAt||"")}</span></td><td class="num">${dep?n0(dep):"-"}</td><td class="num">${n0(i.total)}</td>
@@ -6154,6 +6177,118 @@ function formDepRate(iid){const i=get("invoices",iid);if(!i)return;const u=get("
     const lines=i.lines.map(l=>{if(l.kind!=="deposit")return l;const n={...l};if(v==="")delete n.commPct;else n.commPct=+v;return n});
     if(await submit("invoices",`${i.no}: commission on the deposit ${v===""?"back to the "+P.code+" rate ("+depPct(P)+"%)":v+"%"}`,[{op:"set",col:"invoices",obj:{...i,lines}}],"invoices")){closeModal();toast("Deposit commission saved");setTimeout(()=>showInvoice(i.id),200)}}}
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="depRate"]');if(!b)return;e.preventDefault();formDepRate(b.dataset.id)});
+/* ===== Stage 7: a landlord report is saved and locked once the landlord is paid; landlord statement; on-time payments clear late penalties ===== */
+/* the first month run in the ledger: months before it came from the Excel history */
+const LL_SYSTEM_START="2026-11";
+const llLockOf=(pid,m)=>{const r=lrep(pid,m);return r&&r.lock&&r.lock.L?r.lock:null};
+/* a month whose report has gone to the landlord or has been locked: new bills can't land on it */
+const llClosed=(pid,m)=>{const r=lrep(pid,m)||{};return !!(r.sentAt||(r.lock&&r.lock.L))};
+/* the frozen copy of a month's landlord report: what was collected and deducted, as it stood when the landlord was paid */
+function llSnap(pid,m){const L=landlordMonthLive(pid,m);
+  const T=t=>t&&{id:t.id,name:t.name,active:t.active,moveIn:t.moveIn||"",moveOut:t.moveOut||"",phone:t.phone||"",unitId:t.unitId},U=u=>u&&{id:u.id,label:u.label,type:u.type||"",propertyId:u.propertyId,rent:u.rent};
+  const rows=L.rows.map(r=>({...r,t:r.t?T(r.t):null,u:U(r.u)}));
+  return JSON.parse(JSON.stringify({R:{tot:L.R.tot,occ:L.R.occ,units:L.R.units},p:L.p,rows,cols:L.cols,T:L.T,total:L.total,ded:L.ded,totalDed:L.totalDed,forward:L.forward,fees:L.fees}))}
+const llLockMemo=new Map();
+function landlordMonthAll(pid,m){const rep=lrep(pid,m)||{},k=rep.lock;
+  if(!(k&&k.L))return landlordMonthLive(pid,m);
+  const key=rep.id+"|"+k.at;let X=llLockMemo.get(key);if(!X){X=JSON.parse(JSON.stringify(k.L));llLockMemo.set(key,X)}
+  const rems=remitsFor(pid,m),forwarded=rems.reduce((s,r)=>s+(+r.amount||0),0);
+  return {...X,rows:X.rows,ded:X.ded.map(d=>({...d})),rems,forwarded,outstanding:X.forward-forwarded,inv:llInv(pid,m),rep,locked:k}}
+/* lock month m of property pid: called when a payment to the landlord is recorded */
+function llLockObj(pid,m,why){const rep=lrep(pid,m)||{};
+  return {...rep,id:m+"_"+pid,propertyId:pid,month:m,lock:{at:new Date().toISOString(),by:ME.id||"",why:why||"paid",L:llSnap(pid,m)}}}
+async function llLockMonth(pid,m,why){if(!pid||!m||llLockOf(pid,m)||!get("properties",pid))return false;
+  const obj=llLockObj(pid,m,why);if(!await save("lreports",obj))return false;
+  if(mode==="cloud"){const i=S.lreports.findIndex(x=>x.id===obj.id);if(i>=0)S.lreports[i]=obj;else S.lreports.push(obj);DV++}return true}
+/* a payment recorded by mistake and deleted: with no payment left for that month, the month opens again */
+async function llUnlockIfUnpaid(pid,m,goneId){const r=lrep(pid,m);if(!r||!r.lock||r.lock.why==="history"||remitsFor(pid,m).some(x=>x.id!==goneId))return;const {lock,...rest}=r;
+  if(await save("lreports",rest)){if(mode==="cloud"){const i=S.lreports.findIndex(x=>x.id===rest.id);if(i>=0)S.lreports[i]=rest;DV++}toast(`${(get("properties",pid)||{}).code||""} ${monthLabel(m)} report opened again: no payment to the landlord is recorded for it`)}}
+function llLockMsg(pid,m){const k=llLockOf(pid,m);if(!k)return "";const P=get("properties",pid)||{};
+  return `The ${P.code||""} ${monthLabel(m)} landlord report was saved on ${fmtDate(k.at.slice(0,10))} when the landlord was paid, so it can't be changed. Put this on the ${monthLabel(monthAdd(m,1))} report instead.`}
+function llLockBanner(pid,m,L){const k=L&&L.locked;if(!k)return "";
+  return `<div class="ll-lock" role="note"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 0 1 6 0v3H9Z"/></svg><div><strong>Saved and locked on ${fmtDate(k.at.slice(0,10))}</strong>${k.why==="history"?": this month was paid before the ledger was in use.":": the landlord has been paid for this month."} These figures can't be edited. Anything new goes on the ${monthLabel(monthAdd(m,1))} report.</div></div>`}
+/* stop edits to a locked month's report before they start */
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a,id=b.dataset.id;let pid=null,m=null;
+  if(a==="llNote"){pid=id;m=month}
+  else if((a==="lded"&&id)||a==="delLded"||a==="dedSide"){const d=get("ldeds",id);if(d){pid=d.propertyId;m=d.month}}
+  else if(a==="dedEdit"||a==="dedRemove"||a==="dedReset"){pid=id;m=month}
+  else if(a==="llMoveLate"){const i=get("invoices",id);if(i){pid=(get("units",i.unitId)||{}).propertyId;m=b.dataset.m}}
+  else if(a==="llLine"||a==="llAll"||a==="depLL"||a==="depRate"){const i=get("invoices",id);if(i){pid=(get("units",i.unitId)||{}).propertyId;m=i.month}}
+  else return;
+  const msg=pid&&m?llLockMsg(pid,m):"";if(!msg)return;e.preventDefault();e.stopImmediatePropagation();toast(msg)},true);
+
+/* ---------- landlord statement: collections, deductions and payments, month by month, with the running balance ---------- */
+function llStmtData(pid,from,to,part){const fm=llFirstMonth(pid),rows=[];let open=0,m=fm;
+  for(let g=0;m<from&&g<240;g++,m=monthAdd(m,1)){const H=landlordMonth(pid,m,part);open+=Math.round(H.forward)-Math.round(H.forwarded)}
+  let bal=open;if(from>fm)m=from;
+  for(let g=0;m<=to&&g<240;g++,m=monthAdd(m,1)){const H=landlordMonth(pid,m,part);if(!H.total&&!H.forwarded&&!H.totalDed)continue;
+    const due=Math.round(H.forward),paid=Math.round(H.forwarded);bal+=due-paid;rows.push({m,H,coll:Math.round(H.total),ded:Math.round(H.totalDed),due,paid,rems:H.rems,bal,locked:!!H.locked})}
+  const sum=k=>rows.reduce((s,r)=>s+r[k],0);
+  return {open,rows,coll:sum("coll"),ded:sum("ded"),due:sum("due"),paid:sum("paid"),close:bal,from,to,part}}
+function llStmtRange(pid,yr){const fm=llFirstMonth(pid),nowM=todayStr.slice(0,7);
+  if(yr==="all")return [fm,nowM];const from=yr+"-01"<fm?fm:yr+"-01",to=yr+"-12">nowM?nowM:yr+"-12";return [from,to]}
+const llPartName=part=>part==="util"?"Water and electricity":part==="rent"?"Rent and deposits":"";
+const llBalWord=v=>v>0?"Balance owed to the landlord":v<0?"Paid ahead to the landlord":"Balance";
+const llPaidCell=r=>r.rems.length?r.rems.map(x=>x.method==="Settled before system"?`Paid before the ledger <span class="sub">by ${fmtDate(x.date)}</span>`:`${fmtDate(x.date)} · ${esc(x.method||"")}${x.ref?` <span class="sub">Ref ${esc(x.ref)}</span>`:""}`).join("<br>"):`<span class="sub">Not paid yet</span>`;
+function llStmtCard(pid,llys,lyr){const part=llPartOf(pid),[from,to]=llStmtRange(pid,lyr),D=llStmtData(pid,from,to,part),p=get("properties",pid)||{};
+  const st=r=>r.due<=0&&!r.paid?pill("Clear"):r.paid>=r.due?pill("Paid"):r.paid>0?pill("Partial"):`<span class="pill p-warn">To pay</span>`;
+  return `<div class="card ll-stmt"><div class="ch"><h2>Landlord statement${lyr!=="all"?", "+lyr:""}${part?" · "+llPartName(part):""}</h2><span style="color:var(--muted);font-size:13px">Collections, deductions and payments to ${esc(p.landlord||"the landlord")}, month by month</span>
+    <div class="row" style="gap:6px;margin-left:auto">${downloads?`<button class="btn sm" data-a="llStPdf" data-id="${pid}">Download PDF</button><button class="btn sm" data-a="llStCsv" data-id="${pid}">Export to Excel</button>`:""}${waNum(p.landlordPhone)?`<a class="btn sm" href="${waLink(p.landlordPhone,llStmtText(pid,D))}" target="_blank" rel="noopener">Send summary on WhatsApp</a>`:""}</div></div>
+   <div class="cb" style="padding-bottom:0">${yearTabs(llys,lyr,"llYr",pid)}</div>
+   <div class="tw"><table><thead><tr><th>Month</th><th class="num">Collected</th><th class="num">Deductions</th><th class="num">Due to landlord</th><th class="num">Paid</th><th>Paid on</th><th class="num">Balance</th><th>Status</th></tr></thead><tbody>
+   ${D.open||from>llFirstMonth(pid)?`<tr class="ll-open"><td colspan="6">Brought forward from before ${monthLabel(from)}</td><td class="num">${n0(D.open)}</td><td></td></tr>`:""}
+   ${D.rows.map(r=>`<tr><td><button class="link" data-a="llMonth" data-id="${r.m}">${monthLabel(r.m)}</button>${r.locked?` <span class="pill p-mute" title="Saved when the landlord was paid">Locked</span>`:""}</td><td class="num">${n0(r.coll)}</td><td class="num">${n0(r.ded)}</td><td class="num"><strong>${n0(r.due)}</strong></td><td class="num">${n0(r.paid)}</td><td>${llPaidCell(r)}</td><td class="num">${n0(r.bal)}</td><td>${st(r)}</td></tr>`).join("")||`<tr><td colspan="8" class="empty">No months in this period.</td></tr>`}</tbody>
+   <tfoot><tr><td><strong>Total</strong></td><td class="num"><strong>${n0(D.coll)}</strong></td><td class="num"><strong>${n0(D.ded)}</strong></td><td class="num"><strong>${n0(D.due)}</strong></td><td class="num"><strong>${n0(D.paid)}</strong></td><td>${llBalWord(D.close)}</td><td class="num"><strong>${n0(Math.abs(D.close))}</strong></td><td></td></tr></tfoot></table></div></div>`}
+function llStmtText(pid,D){const p=get("properties",pid)||{},per=D.from===D.to?monthLabel(D.from):monthLabel(D.from)+" to "+monthLabel(D.to);
+  return [`Dear ${p.landlord?String(p.landlord).split(/[ ,]/)[0]:"Landlord"},`,`${p.code} ${p.name} statement, ${per}${D.part?" ("+llPartName(D.part).toLowerCase()+")":""}`,"",D.open?`Brought forward: KES ${n0(D.open)}`:null,`Collected: KES ${n0(D.coll)}`,`Deductions: KES ${n0(D.ded)}`,`Due to you: KES ${n0(D.due)}`,`Paid to you: KES ${n0(D.paid)}`,`${llBalWord(D.close)}: KES ${n0(Math.abs(D.close))}`,"",S.settings.company||"Berlim Homes Ltd",(S.settings.phone||"").split("/")[0].trim()].filter(x=>x!==null).join("\n")}
+function llStmtHTML(pid,D){const p=get("properties",pid)||{},per=D.from===D.to?monthLabel(D.from):monthLabel(D.from)+" to "+monthLabel(D.to);
+  const paid=r=>r.rems.length?r.rems.map(x=>x.method==="Settled before system"?"Paid before the ledger":`${fmtDate(x.date)}, ${esc(x.method||"")}${x.ref?" "+esc(x.ref):""}`).join("<br>"):"";
+  return `<div class="doc lr ll-stmt-doc">${docHead("Landlord statement","")}
+   <div class="lrbar"><span><b>Landlord:</b> ${esc(p.landlord||"-")}</span><span><b>Date:</b> ${ordDate(todayStr)}</span></div>
+   <h2 class="lrtitle">${esc(p.code||"")}-${esc((p.name||"").toUpperCase())} PROPERTY · LANDLORD STATEMENT · ${esc(per.toUpperCase())}${D.part?" · "+esc(llPartName(D.part).toUpperCase()):""}</h2>
+   <table class="sheet"><thead><tr><th>Month</th><th class="num">Collected</th><th class="num">Deductions</th><th class="num">Due to landlord</th><th class="num">Paid</th><th>Paid on</th><th class="num">Balance</th></tr></thead><tbody>
+   ${D.open||D.from>llFirstMonth(pid)?`<tr><td colspan="6">Brought forward</td><td class="num">${n0(D.open)}</td></tr>`:""}
+   ${D.rows.map(r=>`<tr><td>${monthLabel(r.m)}</td><td class="num">${n0(r.coll)}</td><td class="num">${n0(r.ded)}</td><td class="num">${n0(r.due)}</td><td class="num">${n0(r.paid)}</td><td>${paid(r)}</td><td class="num">${n0(r.bal)}</td></tr>`).join("")}</tbody>
+   <tfoot><tr><td>TOTAL</td><td class="num">${n0(D.coll)}</td><td class="num">${n0(D.ded)}</td><td class="num">${n0(D.due)}</td><td class="num">${n0(D.paid)}</td><td></td><td class="num">${n0(D.close)}</td></tr></tfoot></table>
+   <table class="lrsum"><tbody>${D.open?`<tr><td>BROUGHT FORWARD</td><td class="num">${n0(D.open)}</td></tr>`:""}<tr><td>TOTAL DUE TO LANDLORD</td><td class="num">${n0(D.due)}</td></tr><tr><td>TOTAL PAID TO LANDLORD</td><td class="num">${n0(D.paid)}</td></tr><tr class="tot"><td>${esc(llBalWord(D.close).toUpperCase())}</td><td class="num">${n0(Math.abs(D.close))}</td></tr></tbody></table>
+   <p class="lrnote">Each month's figures are from that month's landlord collection report. Balance = amounts due to the landlord less amounts paid, carried from month to month.</p></div>`}
+function llStmtCSV(pid,D){const p=get("properties",pid)||{};
+  const rows=[[`${p.code} ${p.name} landlord statement`,`Landlord: ${p.landlord||""}`,`Printed ${fmtDate(todayStr)}`],[],["Month","Collected","Deductions","Due to landlord","Paid","Paid on / reference","Balance"]];
+  if(D.open||D.from>llFirstMonth(pid))rows.push(["Brought forward","","","","","",D.open]);
+  D.rows.forEach(r=>rows.push([monthLabel(r.m),r.coll,r.ded,r.due,r.paid,r.rems.map(x=>x.method==="Settled before system"?"Paid before the ledger":`${x.date} ${x.method||""} ${x.ref||""}`.trim()).join("; "),r.bal]));
+  rows.push(["Total",D.coll,D.ded,D.due,D.paid,llBalWord(D.close),D.close]);return csv(rows)}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;if(a!=="llStPdf"&&a!=="llStCsv")return;e.preventDefault();
+  const pid=b.dataset.id,p=get("properties",pid)||{},fm=llFirstMonth(pid),lyw=filters.llYear||month.slice(0,4),yrs=[];for(let y=+fm.slice(0,4);y<=+curYear();y++)yrs.push(String(y));
+  const lyr=lyw==="all"||yrs.includes(lyw)?lyw:curYear(),[from,to]=llStmtRange(pid,lyr),D=llStmtData(pid,from,to,llPartOf(pid)),nm=`Landlord-statement-${p.code}-${lyr==="all"?"all":lyr}`.replace(/[^\w.-]+/g,"-");
+  if(a==="llStPdf")dlFile(nm+".html",standalone("Landlord statement "+(p.code||""),llStmtHTML(pid,D)));else dlFile(nm+".csv",llStmtCSV(pid,D))});
+
+/* ---------- one-time: months paid before the ledger was in use are marked paid and locked ---------- */
+let llHistRunning=false;
+async function llHistoryFix(){if(llHistRunning||!ME.admin||mode!=="cloud"||(S.settings||{}).llHist1)return;llHistRunning=true;
+  try{const rem=[];let tot=0;
+    for(const P of sortedProps()){const fm=llFirstMonth(P.id);
+      for(let m=fm,g=0;m<LL_SYSTEM_START&&g<240;m=monthAdd(m,1),g++){const L=landlordMonth(P.id,m);
+        for(const [pt,amt] of L.split?[["rent",L.outRent],["util",L.outUtil]]:[[null,L.outstanding]]){const a=Math.round(amt);if(a<=0)continue;
+          const o={id:"pre-"+P.id+"-"+m+(pt?"-"+pt:""),propertyId:P.id,month:m,amount:a,date:llDueDate(P,m),method:"Settled before system",ref:"",paidTo:"",note:"Paid before the ledger was in use; marked paid on "+fmtDate(todayStr),smsOff:true};if(pt)o.part=pt;
+          rem.push(o);tot+=a}}}
+    const n=await saveMany("remits",rem);if(n){for(const o of rem){if(!S.remits.some(x=>x.id===o.id))S.remits.push(o)}DV++}
+    /* every month with a payment to the landlord is now saved and locked */
+    const seen=new Set(),locks=[];for(const r of S.remits){const k=r.propertyId+"|"+r.month;if(seen.has(k)||!get("properties",r.propertyId))continue;seen.add(k);if(!llLockOf(r.propertyId,r.month))locks.push(llLockObj(r.propertyId,r.month,r.method==="Settled before system"&&r.month<LL_SYSTEM_START?"history":"paid"))}
+    const nl=await saveMany("lreports",locks);for(const o of locks){const i=S.lreports.findIndex(x=>x.id===o.id);if(i>=0)S.lreports[i]=o;else S.lreports.push(o)}DV++;
+    await saveSettings({...S.settings,llHist1:todayStr});
+    if(n)toast(`${n} earlier landlord payments (before ${monthLabel(LL_SYSTEM_START)}) marked as paid, KES ${n0(tot)}. ${nl} landlord reports saved and locked.`);render()}
+  catch(e){console.warn("llHistoryFix",e)}finally{llHistRunning=false}}
+
+/* ---------- late penalties: what a tenant paid by the penalty day counts for that month, even when older arrears were owing ---------- */
+/* paid on time = what the tenant paid from the 1st of the month up to the penalty day, even if older arrears took it first */
+function onTimePaid(i,pf){const fifo=paidBy(i.id,pf),from=i.month+"-01";
+  const win=S.payments.filter(x=>x.tenantId===i.tenantId&&x.method!=="Settled before system"&&(x.date||"")>=from&&(x.date||"")<=pf).reduce((s,x)=>s+(+x.amount||0),0);
+  return Math.max(fifo,win)}
+/* after payments are recorded or changed: penalties those payments show were not owed come off straight away */
+async function penOffAfterPay(tids){if(mode!=="cloud"||!tids.size)return;
+  if(ME.admin){await fixPenalties();return}
+  const off=penaltyFixes().filter(i=>i._penOff&&tids.has(i.tenantId));if(!off.length)return;off.forEach(i=>delete i._penOff);
+  const n=await saveMany("invoices",off);if(n)toast(`Late penalty removed from ${off.map(i=>i.no).join(", ")}: paid by the due date`)}
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
@@ -6230,7 +6365,7 @@ loadImportFile();
   await identify(user);
   const slow=setTimeout(()=>setStatus("demo","Records may be out of date, still connecting"),10000);
   const fresh=new Set();
-  const settle=()=>{if(fresh.size>=COLS.length+1){clearTimeout(slow);try{bootHide()}catch(e){}setStatus("ok",readOnly?"Saved records, view only":"Saved records, synced");setTimeout(autoHistory,1500);setTimeout(()=>smsAuto().catch(()=>{}),4000);setTimeout(()=>applyDueChanges().catch(()=>{}),2500);setTimeout(()=>fixMovedOut().catch(()=>{}),3500);setTimeout(()=>autoPenalties().catch(()=>{}),5000);setTimeout(()=>abFallback().catch(()=>{}),7000);ptReady=true;setTimeout(()=>portalSync().catch(()=>{}),9000)}};
+  const settle=()=>{if(fresh.size>=COLS.length+1){clearTimeout(slow);try{bootHide()}catch(e){}setStatus("ok",readOnly?"Saved records, view only":"Saved records, synced");setTimeout(autoHistory,1500);setTimeout(()=>smsAuto().catch(()=>{}),4000);setTimeout(()=>applyDueChanges().catch(()=>{}),2500);setTimeout(()=>fixMovedOut().catch(()=>{}),3500);setTimeout(()=>autoPenalties().catch(()=>{}),5000);setTimeout(()=>abFallback().catch(()=>{}),7000);setTimeout(()=>llHistoryFix().catch(()=>{}),11000);ptReady=true;setTimeout(()=>portalSync().catch(()=>{}),9000)}};
   bootShow();
   COLS.forEach(col=>{db.collection(col).onSnapshot(snap=>{const prevSig=col==="sms"?smsSig():"";S[col]=snap.docs.map(d=>({...d.data(),id:d.id}));DV++;
       /* the SMS sender updates its status record every minute: don't redraw the page for that unless the SMS screen is open */
