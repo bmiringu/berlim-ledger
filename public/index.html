@@ -6148,7 +6148,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.c
    next month when that is after the 10th (mvBillMonth, next to the add-tenant form). Older move-in bills recorded
    after their month's report went out are listed on the open report so they can be moved onto it. */
 /* move-in bills issued after their month's report had been sent (recorded before this rule existed) */
-function llLateBills(pid,m){return S.invoices.filter(i=>{if(!i.moveInBill||i.reversed||i.movedTo||i.month>=m)return false;if((get("units",i.unitId)||{}).propertyId!==pid)return false;const r=lrep(pid,i.month)||{},at=[r.sentAt,r.lock&&r.lock.L?r.lock.at.slice(0,10):""].filter(Boolean).sort()[0];return !!at&&(i.issueDate||"")>at})}
+function llLateBills(pid,m){return S.invoices.filter(i=>{if(!i.moveInBill||i.reversed||i.movedTo||i.month>=m)return false;if((get("units",i.unitId)||{}).propertyId!==pid)return false;const r=lrep(pid,i.month)||{},at=[r.sentAt,llLockOf(pid,i.month)?r.lock.at.slice(0,10):""].filter(Boolean).sort()[0];return !!at&&(i.issueDate||"")>at})}
 function llLateCard(pid,m){if(!(ME.admin||can("landlords")))return "";if(llClosed(pid,m))return "";const xs=llLateBills(pid,m);if(!xs.length)return "";
   return `<div class="card"><div class="ch"><h2>Added after an earlier report was sent</h2><span class="pill p-warn">${xs.length} not on any report</span></div><div class="cb"><p style="margin:0 0 10px">These move-in bills belong to months whose landlord report had already been sent, so the landlord never saw them. Move them onto this ${esc(monthLabel(m))} report.</p>
    <div class="tw"><table><thead><tr><th>Tenant</th><th>House</th><th>Bill</th><th class="num">Deposit</th><th class="num">Total</th><th></th></tr></thead><tbody>${xs.map(i=>{const t=get("tenants",i.tenantId)||{},dep=(i.lines||[]).filter(l=>l.kind==="deposit"&&!l.rev).reduce((s,l)=>s+(+l.amount||0),0);
@@ -6231,9 +6231,10 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 /* ===== Stage 7: a landlord report is saved and locked once the landlord is paid; landlord statement; on-time payments clear late penalties ===== */
 /* the first month run in the ledger: months before it came from the Excel history */
 const LL_SYSTEM_START="2026-11";
-const llLockOf=(pid,m)=>{const r=lrep(pid,m);return r&&r.lock&&r.lock.L?r.lock:null};
+/* the frozen copy is kept as text (json): Firestore cannot store some of its shapes, such as lists inside lists */
+const llLockOf=(pid,m)=>{const r=lrep(pid,m);return r&&r.lock&&(r.lock.json||r.lock.L)?r.lock:null};
 /* a month whose report has gone to the landlord or has been locked: new bills can't land on it */
-const llClosed=(pid,m)=>{const r=lrep(pid,m)||{};return !!(r.sentAt||(r.lock&&r.lock.L))};
+const llClosed=(pid,m)=>{const r=lrep(pid,m)||{};return !!(r.sentAt||llLockOf(pid,m))};
 /* the frozen copy of a month's landlord report: what was collected and deducted, as it stood when the landlord was paid */
 function llSnap(pid,m){const L=landlordMonthLive(pid,m);
   const T=t=>t&&{id:t.id,name:t.name,active:t.active,moveIn:t.moveIn||"",moveOut:t.moveOut||"",phone:t.phone||"",unitId:t.unitId},U=u=>u&&{id:u.id,label:u.label,type:u.type||"",propertyId:u.propertyId,rent:u.rent};
@@ -6241,13 +6242,13 @@ function llSnap(pid,m){const L=landlordMonthLive(pid,m);
   return JSON.parse(JSON.stringify({R:{tot:L.R.tot,occ:L.R.occ,units:L.R.units},p:L.p,rows,cols:L.cols,T:L.T,total:L.total,ded:L.ded,totalDed:L.totalDed,forward:L.forward,fees:L.fees}))}
 const llLockMemo=new Map();
 function landlordMonthAll(pid,m){const rep=lrep(pid,m)||{},k=rep.lock;
-  if(!(k&&k.L))return landlordMonthLive(pid,m);
-  const key=rep.id+"|"+k.at;let X=llLockMemo.get(key);if(!X){X=JSON.parse(JSON.stringify(k.L));llLockMemo.set(key,X)}
+  if(!(k&&(k.json||k.L)))return landlordMonthLive(pid,m);
+  const key=rep.id+"|"+k.at;let X=llLockMemo.get(key);if(!X){try{X=JSON.parse(k.json||JSON.stringify(k.L))}catch(e){return landlordMonthLive(pid,m)}llLockMemo.set(key,X)}
   const rems=remitsFor(pid,m),forwarded=rems.reduce((s,r)=>s+(+r.amount||0),0);
   return {...X,rows:X.rows,ded:X.ded.map(d=>({...d})),rems,forwarded,outstanding:X.forward-forwarded,inv:llInv(pid,m),rep,locked:k}}
 /* lock month m of property pid: called when a payment to the landlord is recorded */
 function llLockObj(pid,m,why){const rep=lrep(pid,m)||{};
-  return {...rep,id:m+"_"+pid,propertyId:pid,month:m,lock:{at:new Date().toISOString(),by:ME.id||"",why:why||"paid",L:llSnap(pid,m)}}}
+  return {...rep,id:m+"_"+pid,propertyId:pid,month:m,lock:{at:new Date().toISOString(),by:ME.id||"",why:why||"paid",json:JSON.stringify(llSnap(pid,m))}}}
 async function llLockMonth(pid,m,why){if(!pid||!m||llLockOf(pid,m)||!get("properties",pid))return false;
   const obj=llLockObj(pid,m,why);if(!await save("lreports",obj))return false;
   if(mode==="cloud"){const i=S.lreports.findIndex(x=>x.id===obj.id);if(i>=0)S.lreports[i]=obj;else S.lreports.push(obj);DV++}return true}
@@ -6313,6 +6314,15 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
   const lyr=lyw==="all"||yrs.includes(lyw)?lyw:curYear(),[from,to]=llStmtRange(pid,lyr),D=llStmtData(pid,from,to,llPartOf(pid)),nm=`Landlord-statement-${p.code}-${lyr==="all"?"all":lyr}`.replace(/[^\w.-]+/g,"-");
   if(a==="llStPdf")dlFile(nm+".html",standalone("Landlord statement "+(p.code||""),llStmtHTML(pid,D)));else dlFile(nm+".csv",llStmtCSV(pid,D))});
 
+/* ---------- each time the admin opens the ledger: any month already paid to the landlord but not yet locked is locked ---------- */
+let llLockRunning=false;
+async function llLockPaid(){if(llLockRunning||!ME.admin||mode!=="cloud")return;llLockRunning=true;
+  try{const seen=new Set(),locks=[];
+    for(const r of S.remits){const k=r.propertyId+"|"+r.month;if(seen.has(k)||!r.month||!get("properties",r.propertyId))continue;seen.add(k);
+      if(!llLockOf(r.propertyId,r.month))locks.push(llLockObj(r.propertyId,r.month,r.method==="Settled before system"&&r.month<LL_SYSTEM_START?"history":"paid"))}
+    if(!locks.length)return;const nl=await saveMany("lreports",locks);
+    if(nl){for(const o of locks){const i=S.lreports.findIndex(x=>x.id===o.id);if(i>=0)S.lreports[i]=o;else S.lreports.push(o)}DV++;toast(`${nl} paid landlord report${nl===1?"":"s"} saved and locked`);render()}}
+  catch(e){console.warn("llLockPaid",e)}finally{llLockRunning=false}}
 /* ---------- one-time: months paid before the ledger was in use are marked paid and locked ---------- */
 let llHistRunning=false;
 async function llHistoryFix(){if(llHistRunning||!ME.admin||mode!=="cloud"||(S.settings||{}).llHist1)return;llHistRunning=true;
@@ -6425,7 +6435,7 @@ loadImportFile();
   await identify(user);
   const slow=setTimeout(()=>setStatus("demo","Records may be out of date, still connecting"),10000);
   const fresh=new Set();
-  const settle=()=>{if(fresh.size>=COLS.length+1){clearTimeout(slow);try{bootHide()}catch(e){}setStatus("ok",readOnly?"Saved records, view only":"Saved records, synced");setTimeout(autoHistory,1500);setTimeout(()=>smsAuto().catch(()=>{}),4000);setTimeout(()=>applyDueChanges().catch(()=>{}),2500);setTimeout(()=>fixMovedOut().catch(()=>{}),3500);setTimeout(()=>autoPenalties().catch(()=>{}),5000);setTimeout(()=>abFallback().catch(()=>{}),7000);setTimeout(()=>llHistoryFix().catch(()=>{}),11000);ptReady=true;setTimeout(()=>portalSync().catch(()=>{}),9000)}};
+  const settle=()=>{if(fresh.size>=COLS.length+1){clearTimeout(slow);try{bootHide()}catch(e){}setStatus("ok",readOnly?"Saved records, view only":"Saved records, synced");setTimeout(autoHistory,1500);setTimeout(()=>smsAuto().catch(()=>{}),4000);setTimeout(()=>applyDueChanges().catch(()=>{}),2500);setTimeout(()=>fixMovedOut().catch(()=>{}),3500);setTimeout(()=>autoPenalties().catch(()=>{}),5000);setTimeout(()=>abFallback().catch(()=>{}),7000);setTimeout(()=>llHistoryFix().catch(()=>{}).then(()=>setTimeout(()=>llLockPaid().catch(()=>{}),2500)),11000);ptReady=true;setTimeout(()=>portalSync().catch(()=>{}),9000)}};
   bootShow();
   COLS.forEach(col=>{db.collection(col).onSnapshot(snap=>{const prevSig=col==="sms"?smsSig():"";S[col]=snap.docs.map(d=>({...d.data(),id:d.id}));DV++;
       /* the SMS sender updates its status record every minute: don't redraw the page for that unless the SMS screen is open */
