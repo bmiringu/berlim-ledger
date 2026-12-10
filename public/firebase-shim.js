@@ -51,7 +51,7 @@ const relay = fn => { let lastFC = null; return s => { const fc = s.metadata.fro
 const db = {
   collection(c) {
     return {
-      doc(id) { const r = doc(fs, c, id); return { set: o => setDoc(r, o).catch(mapErr), delete: () => deleteDoc(r).catch(mapErr) }; },
+      doc(id) { const r = doc(fs, c, id); return { set: o => setDoc(r, o).catch(mapErr), delete: () => deleteDoc(r).catch(mapErr), get: () => getDoc(r).then(d => d.exists() ? d.data() : null).catch(mapErr) }; },
       onSnapshot(next, err) {
         if (c !== "sms") return onSnapshot(collection(fs, c), META, relay(s => next(wrapQ(s))), e => err && err(e));
         // SMS history grows every day: load only the last 60 days, plus the sender's status record
