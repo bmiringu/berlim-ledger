@@ -3060,6 +3060,7 @@ function showAgreement(id){
    <div class="f"><label for="ag-gt">Their title</label><input id="ag-gt" name="signatoryTitle" value="${esc(a.signatoryTitle)}"></div>
    <div class="f"><label for="ag-rp">Monthly report by day</label><input id="ag-rp" name="reportDay" type="number" min="1" max="28" value="${esc(a.reportDay)}"></div>
    <div class="f"><label for="ag-lf">Letting fee (% of one month's rent)</label><input id="ag-lf" name="lettingPct" type="number" min="0" value="${esc(a.lettingPct)}"></div>
+   <div class="f"><label for="ag-dp">Deposit</label><select id="ag-dp" name="deposit"><option value="yes" ${a.deposit==="no"?"":"selected"}>Include the deposit terms</option><option value="no" ${a.deposit==="no"?"selected":""}>Leave the deposit out</option></select><span class="hint">Deposit commission, and deposit refunds and shortfalls on move-out</span></div>
    <div class="f"><label for="ag-ev">Eviction fee (KES, optional)</label><input id="ag-ev" name="evictionFee" type="number" min="0" value="${esc(a.evictionFee)}"></div>
    <div class="f"><label for="ag-w">Witness for ${esc(S.settings.company)}</label><input id="ag-w" name="witness" value="${esc(a.witness)}" placeholder="e.g. Director: Ian Mwangi"></div>
    <div class="f"><label for="ag-pb">Company P.O. Box</label><input id="ag-pb" name="poBox" value="${esc(a.poBox)}"></div>
@@ -3194,10 +3195,10 @@ function agreementHTML(l){
    <li>To lease and negotiate leases and renewals on behalf of the landlord in respect of lettable units within the property, provided the level of rentals and terms and conditions of such leases have been agreed upon by the landlord.</li>
    <li>To collect on behalf of the landlord all monies falling due for payment in respect of the rent and all other charges levied on the tenants of the property.</li>
    <li>To prepare a monthly report reflecting all transactions that took place in the just ended month (by the ${ord(+a.reportDay||10)} day of the month).</li>
-   <li>To vet all potential tenants before accepting their deposits.</li>
+   <li>To vet all potential tenants ${a.deposit==="no"?"before letting to them":"before accepting their deposits"}.</li>
    <li>To immediately inform the landlord of any house which falls vacant.</li>
-   <li>Upon a tenant vacating, to notify the landlord of any arrears in regard to rent, water and electricity and cost of repairs, in that order, and refund the balance.</li>
-   <li>Should the rent deposit not be sufficient to cater for rent arrears, repairs and painting, the balance shall be met by the landlord.</li></ol>
+   <li>Upon a tenant vacating, to notify the landlord of any arrears in regard to rent, water and electricity and cost of repairs${a.deposit==="no"?".":", in that order, and refund the balance."}</li>
+   ${a.deposit==="no"?"":"<li>Should the rent deposit not be sufficient to cater for rent arrears, repairs and painting, the balance shall be met by the landlord.</li>"}</ol>
   <p><strong>2.2 Obligations of the landlord.</strong> The landlord shall:</p><ol type="a">
    <li>Not engage the services of other property managers in the aforementioned premises at any time during the subsistence of this contract.</li>
    <li>Provide the manager with information on any changes to the property that the landlord intends to undertake.</li>
@@ -3206,7 +3207,7 @@ function agreementHTML(l){
   <p><strong>3. Mode of payment.</strong> The manager shall forward the total collectable rent less the management/letting commission (plus any other charges authorised by the landlord) to the landlord by the <strong>${ord(+a.remitDay||10)} day of every month</strong>${l.bankName||l.accNo||l.mpesa?`, to ${esc(bankLine(l))}`:""}, with the exception of: tenants under an eviction process; where a court order prohibits the manager from performing its obligations under clause 2.1; and where the property falls under foreclosure.</p>
   <p><strong>4. Term.</strong> The term of this agreement shall commence on the <strong>${dayTxt}</strong> and shall run for ${+a.termMonths||12} months${end?" to "+end:""}.</p>
   <p><strong>5. Termination.</strong> (a) The landlord may terminate this agreement by giving the manager ${+a.noticeMonths||2} months' calendar notice in writing, or ${+a.noticeMonths||2} months' management commission in lieu of notice. (b) Where the agreement is terminated as above, the landlord shall immediately pay the manager all fees due for services rendered and costs incurred up to termination, and refund to the manager all money forwarded by the manager but not yet collected from the tenants.</p>
-  <p><strong>6. Remuneration.</strong> (a) As remuneration for the management services the manager shall be entitled to a management fee of <strong>${esc(ps.length?ps.map(p=>`${p.commissionPct}%${ps.length>1?" ("+p.code+")":""}`).join(", "):blank)}</strong> of the gross rent/service charge collectable${+p0.vatPct?", plus V.A.T. on the management commission":", exclusive of V.A.T. on the management commission"}${ps.some(p=>+p.utilCommissionPct)?`, and ${ps.filter(p=>+p.utilCommissionPct).map(p=>p.utilCommissionPct+"%").join("/")} of water and electricity bills collected`:""}${ps.length?`, and a commission of ${esc(ps.map(p=>depPct(p)+"%"+(ps.length>1?" ("+p.code+")":"")).join(", "))} on tenants' house deposits collected`:""}. (b) For letting out a vacant premises to a new tenant, the manager shall be entitled to a letting fee of ${+a.lettingPct||50}% of one month's rent.${a.evictionFee?` (c) Where a tenant has to be physically evicted for non-payment or breach of the tenancy, a fee of at least KES ${n0(a.evictionFee)} will be charged to the landlord to cover administration costs. Eviction will commence if a tenant fails to pay rent for two consecutive months.`:""}</p>
+  <p><strong>6. Remuneration.</strong> (a) As remuneration for the management services the manager shall be entitled to a management fee of <strong>${esc(ps.length?ps.map(p=>`${p.commissionPct}%${ps.length>1?" ("+p.code+")":""}`).join(", "):blank)}</strong> of the gross rent/service charge collectable${+p0.vatPct?", plus V.A.T. on the management commission":", exclusive of V.A.T. on the management commission"}${ps.some(p=>+p.utilCommissionPct)?`, and ${ps.filter(p=>+p.utilCommissionPct).map(p=>p.utilCommissionPct+"%").join("/")} of water and electricity bills collected`:""}${ps.length&&a.deposit!=="no"?`, and a commission of ${esc(ps.map(p=>depPct(p)+"%"+(ps.length>1?" ("+p.code+")":"")).join(", "))} on tenants' house deposits collected`:""}. (b) For letting out a vacant premises to a new tenant, the manager shall be entitled to a letting fee of ${+a.lettingPct||50}% of one month's rent.${a.evictionFee?` (c) Where a tenant has to be physically evicted for non-payment or breach of the tenancy, a fee of at least KES ${n0(a.evictionFee)} will be charged to the landlord to cover administration costs. Eviction will commence if a tenant fails to pay rent for two consecutive months.`:""}</p>
   <p><strong>7. Force majeure.</strong> Neither party shall be liable for any default due to any act of God, insurrection, war, strike, epidemic, industrial action, fire, flood, drought, tempest or other event beyond their reasonable control.</p>
   ${a.extra?`<p><strong>8. Other terms.</strong> ${esc(a.extra).replace(/\n/g,"<br>")}</p>`:""}
   <p>IN WITNESS whereof the landlord and the manager have duly executed this agreement on the day and year first above written.</p>
@@ -3556,6 +3557,8 @@ document.addEventListener("submit",async e=>{
 /* ===== Tenancy agreements (one per tenant, generated from their details) ===== */
 const LEASE_DEF={startDate:"",termMonths:12,use:"Residential",poBox:"",reviewMonths:6,reviewNoticeDays:60,reviewDate:"",reviewRent:"",refundDays:14,leaseFee:"",signatory:"Bernard K.M",extra:""};
 function leaseOf(t){return {...LEASE_DEF,startDate:t.moveIn||"",...(t.lease||{})}}
+/* deposit section: as chosen on the agreement; if never chosen, included when the tenant has a deposit */
+function leaseHasDeposit(t,a){a=a||leaseOf(t);if(a.deposit==="no")return false;if(a.deposit==="yes")return true;const u=get("units",t.unitId)||{};return (+t.deposit||+u.deposit||0)>0}
 function leaseStatus(t){const a=t.lease||{};return a.signedDate?"Signed":a.generatedAt?"Not signed":"None"}
 const NUMW=["ZERO","ONE","TWO","THREE","FOUR","FIVE","SIX","SEVEN","EIGHT","NINE","TEN","ELEVEN","TWELVE"];
 function termWords(m){m=+m||12;return m%12===0?`${NUMW[m/12]||m/12} (${m/12}) YEAR${m>12?"S":""}`:`${NUMW[m]||m} (${m}) MONTH${m>1?"S":""}`}
@@ -3570,6 +3573,8 @@ function leaseHTML(t,a){
   const cap=x=>x.charAt(0).toUpperCase()+x.slice(1),acct=acctFor(u),sd=a.startDate?fmtDate(a.startDate).toUpperCase().replace(/^(\d+)/,d=>ord(+d).toUpperCase()):B;
   const dep2=depM&&Math.abs(depM-Math.round(depM))<.01?`${NUMW[Math.round(depM)]?NUMW[Math.round(depM)].toLowerCase():Math.round(depM)}-month rent deposit`:"deposit";
   const L=(n,t)=>`<p><strong>(${n})</strong> ${t}</p>`;
+  /* the deposit section can be left out; sections are numbered in order either way */
+  const incDep=leaseHasDeposit(t,a);let sn=0;const H=x=>`<h3 class="dsec">${++sn}. ${x}</h3>`;
   return `<div class="doc agr lease">${docHead("Tenancy agreement",a.no||"")}
   <p style="text-align:center;margin:0"><strong>REPUBLIC OF KENYA</strong></p><h2 style="text-align:center;margin:4px 0 14px">TENANCY AGREEMENT</h2>
   <p><strong>Company Name:</strong> ${esc((s.company||"Berlim Homes Ltd").toUpperCase())}. ${esc(a.poBox||s.poBox||"P.O. BOX 38766-00600")} · Phone No: ${esc((s.phone||"").split("/")[0].trim())}</p>
@@ -3580,33 +3585,33 @@ function leaseHTML(t,a){
   <p><strong>TENANT:</strong> (hereinafter referred to as the "TENANT" which expression shall where the context so admits include its personal representatives, assigns and administrators) on the other part regarding the following premises</p>
   <p style="border-bottom:1px solid #999;padding-bottom:4px"><strong>${esc((/^(shop|office|stall)/i.test(u.label||"")?"":"HOUSE ")+(u.label||B).toUpperCase())}</strong> &nbsp;&nbsp; PURPOSE: <strong>${esc((a.use||"Residential").toUpperCase())}</strong>${u.type?` &nbsp;&nbsp; ${esc(u.type.toUpperCase())}`:""}</p>
   <p>HOUSE NO: (hereinafter called "the said premises")<br>${p.lrNo?`L.R. NO: <strong>${esc(p.lrNo)}</strong> &nbsp; `:""}Estate: <strong>${esc(((p.name||"")+(p.location?" "+p.location:"")).toUpperCase()||B)}</strong></p>
-  <h3 class="dsec">1. APPOINTMENT</h3>
+  ${H("APPOINTMENT")}
   ${L("i",`The Landlord has appointed ${esc((s.company||"Berlim Homes Ltd").toUpperCase())} as the Managing Agents for the premises.`)}
   ${L("ii",`The Managing Agents agree to lease the property to the Tenant for <strong>${termWords(a.termMonths)}</strong> beginning <strong>${sd}</strong>.`)}
   <p>Paybill: <strong>${esc(p.paybill||s.paybill||"")}</strong><br>Account: <strong>${esc(acct)}</strong></p>
-  <h3 class="dsec">2. RENT</h3>
+  ${H("RENT")}
   ${L("i",`Rent is Kenya Shillings <strong>${n0(rent)}</strong> payable monthly in advance.${a.reviewDate&&+a.reviewRent?` Rent to be reviewed to <strong>${n0(a.reviewRent)}</strong> from <strong>${fmtDate(a.reviewDate)}</strong>.`:""}`)}
   ${L("ii",`Rent is due on the 1st of each month, no later than the <strong>${ord(last)}</strong>. Cash is not accepted. Payments must be made to the following account:<br>Name: ${esc(s.company||"Berlim Homes Ltd")}<br>Pay Bill: ${esc(p.paybill||s.paybill||"")}<br>A/C No.: ${esc(acct)}`)}
   ${L("iii",`If rent remains unpaid after the ${ord(last)} of each month, ${pen} applies and will be treated as additional rent. Consistent late payments with no communication and substantial reasons will lead to termination of tenancy.`)}
   ${charges.length?L("iv",esc(cap(charges.join(" and ")))+"."):""}
-  <h3 class="dsec">3. DEPOSIT</h3>
+  ${incDep?`${H("DEPOSIT")}
   ${L("i",`The Tenant shall pay a ${dep2} of <strong>KES ${n0(dep)}</strong> as security.`)}
   ${L("ii","The deposit will not offset unpaid rent but will cover repairs, bills, or damage caused by the Tenant.")}
-  ${L("iii",`The deposit will be refunded after ${+a.refundDays||14} working days when the tenancy ends, less any deductions for damages or unpaid charges.`)}
-  <h3 class="dsec">4. TENANT'S OBLIGATIONS</h3>
+  ${L("iii",`The deposit will be refunded after ${+a.refundDays||14} working days when the tenancy ends, less any deductions for damages or unpaid charges.`)}`:""}
+  ${H("TENANT'S OBLIGATIONS")}
   ${["Pay rent on time.","Pay water and electricity bills.","Do not assign, sublet, or transfer possession without written consent.","Return keys to the Managing Agents upon vacating.","Maintain the property in good condition, excluding fair wear and tear.","Keep common areas clear.","Allow the Landlord/Agents access for inspections or repairs with reasonable notice."].map((x,i)=>L(["i","ii","iii","iv","v","vi","vii"][i],x)).join("")}
-  <h3 class="dsec">5. LANDLORD'S OBLIGATIONS</h3>
+  ${H("LANDLORD'S OBLIGATIONS")}
   ${L("i","Maintain the structure and major systems of the property.")}${L("ii","Ensure the Tenant can peacefully enjoy the property, provided the rent is paid.")}
-  <h3 class="dsec">6. TERMINATION</h3>
+  ${H("TERMINATION")}
   ${L("i","Either party can terminate by giving one month's notice or equivalent rent.")}${L("ii","Notice sent by registered post is deemed served within 7 days.")}${L("iii","Upon vacating, the Tenant must repaint and repair any damage not resulting from normal wear and tear.")}
-  <h3 class="dsec">7. RENT REVIEW</h3>
+  ${H("RENT REVIEW")}
   <p><strong>1. Review Period.</strong> ${a.reviewDate?`The rent payable under this agreement shall be subject to review on <strong>${fmtDate(a.reviewDate)}</strong>.`:`The rent payable under this agreement shall be subject to review every <strong>${+a.reviewMonths||6} months</strong> from the commencement date of the lease.`}</p>
   ${a.reviewDate?"":`<p><strong>2. Notice of Review.</strong> The Landlord shall give the Tenant not less than <strong>${+a.reviewNoticeDays||60} days'</strong> written notice of the revised rent amount. Such notice shall specify the new rent and the date from which it is to take effect (the "Review Date").</p>`}
   <p><strong>${a.reviewDate?2:3}. Basis of Review.</strong> The reviewed rent shall reflect the current open market rental value of the Premises at the time of review, taking into account: the terms and conditions of this lease; the condition and location of the property; comparable premises in the surrounding area.</p>
-  <h3 class="dsec">8. TENANCY RENEWAL</h3>
+  ${H("TENANCY RENEWAL")}
   <p>Upon the expiration of this tenancy, it will automatically renew for one-year periods unless terminated or renegotiated. Rent may be reviewed every ${+a.reviewMonths||6} months based on market rates.</p>
   ${+a.leaseFee?`<p>Kindly note lease charges are <strong>KES ${n0(a.leaseFee)}</strong>, which is renewed every 1 year of your tenancy.</p>`:""}
-  ${a.extra?`<h3 class="dsec">9. OTHER TERMS</h3><p>${esc(a.extra).replace(/\n/g,"<br>")}</p>`:""}
+  ${a.extra?`${H("OTHER TERMS")}<p>${esc(a.extra).replace(/\n/g,"<br>")}</p>`:""}
   <p style="margin-top:22px"><strong>SIGNED:</strong></p>
   <table class="sig"><tbody>
    <tr><td><strong>FOR THE TENANT:</strong><br><br>Name: ${esc(t.name||"")}<br><br>ID No: ${esc(t.idNo||"……………………………")}</td><td><br><br>Signature: ……………………………<br><br>Date: ……………………………</td></tr>
@@ -3625,6 +3630,7 @@ function showLease(tid){
    <div class="f"><label for="le-rn">Notice of rent review (days)</label><input id="le-rn" name="reviewNoticeDays" type="number" min="1" value="${esc(a.reviewNoticeDays)}"></div>
    <div class="f"><label for="le-rd">Or a fixed review date (optional)</label><input id="le-rd" name="reviewDate" type="date" value="${esc(a.reviewDate)}"></div>
    <div class="f"><label for="le-rr">New rent from that date (optional)</label><input id="le-rr" name="reviewRent" type="number" min="0" value="${esc(a.reviewRent)}"></div>
+   <div class="f"><label for="le-dp">Deposit</label><select id="le-dp" name="deposit"><option value="yes" ${leaseHasDeposit(t,a)?"selected":""}>Include the deposit section${(+t.deposit||+(get("units",t.unitId)||{}).deposit)?" (KES "+n0(+t.deposit||+(get("units",t.unitId)||{}).deposit)+")":""}</option><option value="no" ${leaseHasDeposit(t,a)?"":"selected"}>Leave the deposit out</option></select></div>
    <div class="f"><label for="le-rf">Deposit refunded after (working days)</label><input id="le-rf" name="refundDays" type="number" min="1" value="${esc(a.refundDays)}"></div>
    <div class="f"><label for="le-lf">Yearly lease charges, KES (optional)</label><input id="le-lf" name="leaseFee" type="number" min="0" value="${esc(a.leaseFee)}" placeholder="e.g. 1000"></div>
    <div class="f"><label for="le-g">Signing for ${esc(S.settings.company)}</label><input id="le-g" name="signatory" value="${esc(a.signatory)}"></div>
