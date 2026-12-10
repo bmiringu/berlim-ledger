@@ -1230,6 +1230,9 @@ function iso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function kes(n){n=Math.round(+n||0);return "KES "+n.toLocaleString("en-KE")}
 function n0(n){return Math.round(+n||0).toLocaleString("en-KE")}
+/* meter readings, units and per-unit rates: shown exactly as entered (up to 3 decimals), never rounded to whole numbers */
+function nR(n){const v=Math.round((+n||0)*1000)/1000;return v.toLocaleString("en-KE",{maximumFractionDigits:3})}
+const meterUnits=(open,close)=>Math.max(0,Math.round(((+close||0)-(+open||0))*1000)/1000);
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function monthAdd(m,k){let [y,mo]=m.split("-").map(Number);mo+=k;while(mo>12){mo-=12;y++}while(mo<1){mo+=12;y--}return y+"-"+String(mo).padStart(2,"0")}
 const MN=["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -1325,7 +1328,7 @@ function compute(){
 function pill(st){const c={Paid:"p-good",Partial:"p-warn",Unpaid:"p-mute",Overdue:"p-bad",Occupied:"p-good",Vacant:"p-warn","Moved out":"p-mute",Credit:"p-good",Clear:"p-good",Arrears:"p-bad",Reversed:"p-mute",Suspended:"p-warn"}[st]||"p-mute";return `<span class="pill ${c}">${esc(st)}</span>`}
 
 /* ---------- invoice building ---------- */
-const meterTxt=l=>l.open!=null&&l.close!=null?`meter ${n0(l.open)} to ${n0(l.close)} = ${n0(l.units)} units @ KES ${n0(l.rate)}`:"";
+const meterTxt=l=>l.open!=null&&l.close!=null?`meter ${nR(l.open)} to ${nR(l.close)} = ${nR(l.units)} units @ KES ${nR(l.rate)}`:"";
 function buildLines(t,m){
   const u0=get("units",t.unitId),lines=[];
   if(!u0)return lines;const u=withMonth(u0,m);
@@ -1334,7 +1337,7 @@ function buildLines(t,m){
   if(t.moveIn&&t.moveIn.slice(0,7)===m&&+t.deposit>0)L("House deposit",1,t.deposit,"deposit");
   if(+p.garbage>0)L("Garbage collection",1,p.garbage,"garbage");
   const r=reading(m,u.id),has=v=>v!==undefined&&v!==""&&v!==null;
-  const M=(desc,open,close,rate,kind)=>{const units=Math.max(0,+close-(+open||0));lines.push({desc,qty:units,rate:+rate||0,amount:Math.round(units*(+rate||0)),kind,open:+open||0,close:+close,units})};
+  const M=(desc,open,close,rate,kind)=>{const units=meterUnits(open,close);lines.push({desc,qty:units,rate:+rate||0,amount:Math.round(units*(+rate||0)),kind,open:+open||0,close:+close,units})};
   const hasW=has(u.waterFixed);
   if(r&&has(r.wCurr))M("Water",r.wPrev,r.wCurr,p.waterRate,"water");
   else if(hasW){if(+u.waterFixed>0)L("Water",1,u.waterFixed,"water")}
@@ -1580,7 +1583,7 @@ function vUtilities(){
     const wLock=!(r&&r.wPrevManual)&&rp&&num(rp.wCurr),eLock=!(r&&r.ePrevManual)&&rp&&num(rp.eCurr);
     return {u,t,wPrev,wCurr:r&&num(r.wCurr)?r.wCurr:"",ePrev,eCurr:r&&num(r.eCurr)?r.eCurr:"",inv,wLock,eLock}});
   const cell=(v,f,uid,lab,lock)=>`<td class="num" style="white-space:nowrap"><input class="cell${lock?" ro":""}" type="number" min="0" step="any" data-f="${f}" id="${f}-${uid}" aria-label="${lab}" value="${esc(v)}" placeholder="—"${lock?" readonly":""}>${lock?`<button type="button" class="link" data-a="editOpen" data-id="${f}-${uid}" title="Correct the opening reading" aria-label="Edit opening reading">✎</button>`:""}</td>`;
-  const calc=(o,c,rate)=>num(c)?[Math.max(0,c-o),Math.round(Math.max(0,c-o)*rate)]:["",""];
+  const calc=(o,c,rate)=>num(c)?[meterUnits(o,c),Math.round(meterUnits(o,c)*rate)]:["",""];
   return head+`
   <div class="card"><div class="ch"><h2><span class="code">${esc(P.code)}</span> ${esc(P.name)}: rates</h2></div><div class="cb row" style="align-items:flex-end">
     <div class="f"><label for="rate-w">Water rate (KES per unit)</label><input id="rate-w" class="inline" type="number" min="0" step="any" value="${esc(p.waterRate||0)}"></div>
@@ -1592,15 +1595,15 @@ function vUtilities(){
     <tr><th class="num">Opening</th><th class="num">Closing</th><th class="num">Units</th><th class="num">Rate</th><th class="num">Amount</th><th class="num">Opening</th><th class="num">Closing</th><th class="num">Units</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>
   ${rows.map(x=>{const [wu,wa]=calc(+x.wPrev,x.wCurr===""?"":+x.wCurr,+p.waterRate||0),[eu,ea]=calc(+x.ePrev,x.eCurr===""?"":+x.eCurr,+p.elecRate||0);
    return `<tr data-unit="${x.u.id}" data-wr="${+p.waterRate||0}" data-er="${+p.elecRate||0}"><td><strong>${esc(x.u.label)}</strong></td><td>${esc(x.t.name)}</td>
-   ${cell(x.wPrev,"wPrev",x.u.id,"Water opening "+x.u.label,x.wLock)}${cell(x.wCurr,"wCurr",x.u.id,"Water closing "+x.u.label)}<td class="num" data-o="wu">${wu===""?"":n0(wu)}</td><td class="num">${n0(p.waterRate||0)}</td><td class="num" data-o="wa">${wa===""?"":n0(wa)}</td>
-   ${cell(x.ePrev,"ePrev",x.u.id,"Electricity opening "+x.u.label,x.eLock)}${cell(x.eCurr,"eCurr",x.u.id,"Electricity closing "+x.u.label)}<td class="num" data-o="eu">${eu===""?"":n0(eu)}</td><td class="num">${n0(p.elecRate||0)}</td><td class="num" data-o="ea">${ea===""?"":n0(ea)}</td>
+   ${cell(x.wPrev,"wPrev",x.u.id,"Water opening "+x.u.label,x.wLock)}${cell(x.wCurr,"wCurr",x.u.id,"Water closing "+x.u.label)}<td class="num" data-o="wu">${wu===""?"":nR(wu)}</td><td class="num">${nR(p.waterRate||0)}</td><td class="num" data-o="wa">${wa===""?"":n0(wa)}</td>
+   ${cell(x.ePrev,"ePrev",x.u.id,"Electricity opening "+x.u.label,x.eLock)}${cell(x.eCurr,"eCurr",x.u.id,"Electricity closing "+x.u.label)}<td class="num" data-o="eu">${eu===""?"":nR(eu)}</td><td class="num">${nR(p.elecRate||0)}</td><td class="num" data-o="ea">${ea===""?"":n0(ea)}</td>
    <td class="ph">${photoCell(x.u.id)}</td>
    <td>${x.inv?`<button class="link" data-a="inv" data-id="${x.inv.id}">${esc(x.inv.no)}</button><span class="sub">KES ${n0(invAmt(x.inv))}</span>${x.inv.reversed?'<span class="pill p-mute">Reversed</span>':window.FB_BUILD?utilSmsState(x.inv):""}`:`<span class="sub">Not billed yet</span>`}</td>
    <td class="num" style="white-space:nowrap">${x.inv&&!x.inv.reversed&&window.FB_BUILD?`<button class="btn sm" data-a="utilSms" data-id="${x.inv.id}">Text bill</button> `:""}${x.inv&&can("invoices")?(x.inv.reversed?`<button class="btn sm" data-a="restoreInv" data-id="${x.inv.id}">Restore</button> `:`<button class="btn sm danger" data-a="reverseInv" data-id="${x.inv.id}">Reverse</button> `):""}<button class="btn sm" data-a="utilStmt" data-id="${x.t.id}">Utility statement</button></td></tr>`}).join("")}
   </tbody></table>`:`<div class="empty">No let houses in ${esc(P.code)}.</div>`}</div></div>`;
 }
 async function saveUtilRates(pid){const P=get("properties",pid);if(!P)return;const w=+document.getElementById("rate-w").value||0,e=+document.getElementById("rate-e").value||0;
-  if(await save("properties",{...P,waterRate:w,elecRate:e}))toast(`Rates saved for ${P.code}: water KES ${n0(w)}, electricity KES ${n0(e)} per unit. Save readings to update the bills.`)}
+  if(await save("properties",{...P,waterRate:w,elecRate:e}))toast(`Rates saved for ${P.code}: water KES ${nR(w)}, electricity KES ${nR(e)} per unit. Save readings to update the bills.`)}
 function showUtilStatement(tid){
   const t=get("tenants",tid);if(!t)return;const u=get("units",t.unitId),p=propOf(u)||{},C=compute();
   const allU=S.invoices.filter(i=>i.tenantId===tid&&!i.adj&&catOf(i)==="util").sort((a,b)=>a.month.localeCompare(b.month));
@@ -1609,7 +1612,7 @@ function showUtilStatement(tid){
   const uOwe=Math.round(allU.filter(i=>!i.reversed).reduce((x,i)=>x+Math.max(0,(C.inv[i.id]||{}).bal||0),0));
   const uBf=uyr==="all"?[]:arrearsByMonth(tid,"util",uyr),uBfAmt=uBf.reduce((x,a)=>x+a.amt,0);
   let tot=0;const body=invs.map(i=>i.lines.map((l,k)=>{const amt=i.reversed?0:+l.amount||0;tot+=amt;const c=C.inv[i.id]||{};
-    return `<tr${i.reversed?' style="text-decoration:line-through;color:var(--muted)"':""}><td style="white-space:nowrap">${k?"":monthShort(i.month)}</td><td style="white-space:nowrap">${k?"":esc(i.no)}</td><td>${esc(l.desc)}</td><td class="num">${l.open!=null?n0(l.open):""}</td><td class="num">${l.close!=null?n0(l.close):""}</td><td class="num">${l.units!=null?n0(l.units):""}</td><td class="num">${l.open!=null?n0(l.rate):"Fixed"}</td><td class="num">${n0(l.amount)}</td><td>${k?"":pill(c.status||"Unpaid")}</td></tr>`}).join("")).join("");
+    return `<tr${i.reversed?' style="text-decoration:line-through;color:var(--muted)"':""}><td style="white-space:nowrap">${k?"":monthShort(i.month)}</td><td style="white-space:nowrap">${k?"":esc(i.no)}</td><td>${esc(l.desc)}</td><td class="num">${l.open!=null?nR(l.open):""}</td><td class="num">${l.close!=null?nR(l.close):""}</td><td class="num">${l.units!=null?nR(l.units):""}</td><td class="num">${l.open!=null?nR(l.rate):"Fixed"}</td><td class="num">${n0(l.amount)}</td><td>${k?"":pill(c.status||"Unpaid")}</td></tr>`}).join("")).join("");
   const html=`<div class="doc">${docHead("Utility statement",fmtDate(todayStr))}<div class="meta"><div><h4>Tenant</h4><strong>${esc(t.name)}</strong><br>House ${esc(unitName(u))}, ${esc(p.code||"")} ${esc(p.name||"")}<br>${esc(t.phone||"")}</div><div style="text-align:right"><h4>Rates now</h4>Water KES ${n0(cfg(p).waterRate)} per unit<br>Electricity KES ${n0(cfg(p).elecRate)} per unit</div></div>
    ${uyr!=="all"?`<p style="margin:12px 0 0;font-weight:600">Utility bills for ${uyr}</p>`:""}${arrearsNoteHTML(tid,uOwe,"util")}
    <table><thead><tr><th>Month</th><th>Bill no.</th><th>Item</th><th class="num">Opening</th><th class="num">Closing</th><th class="num">Units</th><th class="num">Rate</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>${uBfAmt?`<tr style="background:#FBF3E4;font-weight:600"><td></td><td>B/F</td><td colspan="5">Unpaid utility bills brought forward from ${+uyr-1}: ${esc(arrList(uBf))}</td><td class="num">${n0(uBfAmt)}</td><td>${pill("Unpaid")}</td></tr>`:""}${body||`<tr><td colspan="9" class="empty">No utility bills in ${esc(uyr)}.</td></tr>`}</tbody>
@@ -1733,7 +1736,7 @@ function invoiceHTML(i){
   <div style="text-align:right"><h4>Details</h4>Period: ${monthLabel(i.month)}<br>Issued: ${fmtDate(i.issueDate)}<br>Due: <strong>${fmtDate(i.dueDate)}</strong><br>${pill(c.status)}</div></div>
   ${(()=>{const met=i.lines.some(l=>l.open!=null),cs=met?6:3;
    const head=met?`<th>Description</th><th class="num">Opening</th><th class="num">Closing</th><th class="num">Units</th><th class="num">Rate (KES)</th><th class="num">Amount (KES)</th>`:`<th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount (KES)</th>`;
-   const row=l=>met?`<tr><td>${esc(l.desc)}</td><td class="num">${l.open!=null?n0(l.open):""}</td><td class="num">${l.close!=null?n0(l.close):""}</td><td class="num">${l.open!=null?n0(l.units):n0(l.qty)}</td><td class="num">${l.open!=null?n0(l.rate):"Fixed"}</td><td class="num">${n0(l.amount)}</td></tr>`:`<tr><td>${esc(l.desc)}</td><td class="num">${n0(l.qty)}</td><td class="num">${n0(l.rate)}</td><td class="num">${n0(l.amount)}</td></tr>`;
+   const row=l=>met?`<tr><td>${esc(l.desc)}</td><td class="num">${l.open!=null?nR(l.open):""}</td><td class="num">${l.close!=null?nR(l.close):""}</td><td class="num">${l.open!=null?nR(l.units):n0(l.qty)}</td><td class="num">${l.open!=null?nR(l.rate):"Fixed"}</td><td class="num">${n0(l.amount)}</td></tr>`:`<tr><td>${esc(l.desc)}</td><td class="num">${n0(l.qty)}</td><td class="num">${n0(l.rate)}</td><td class="num">${n0(l.amount)}</td></tr>`;
    const f=(t,v)=>`<tr><td colspan="${cs-1}">${t}</td><td class="num">${v}</td></tr>`;
    return `<table><thead><tr>${head}</tr></thead><tbody>${i.lines.map(row).join("")}</tbody><tfoot>${f("Invoice total",n0(i.total))}${c.paid?f("Less payments received","("+n0(c.paid)+")"):""}${f("Balance on this invoice",n0(c.bal))}${prior>0?f("Arrears from earlier months",n0(prior))+f("Total now due",n0(c.bal+prior)):""}</tfoot></table>`})()}
   ${i.note?`<p style="margin:10px 0 0"><strong>Note:</strong> ${esc(i.note)}</p>`:""}
@@ -2261,8 +2264,8 @@ document.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.isComposing)return
 document.addEventListener("input",e=>{
   if(e.target.id==="tq"){filters.tenantQ=e.target.value;const pos=e.target.selectionStart;render();const n=document.getElementById("tq");n.focus();n.setSelectionRange(pos,pos);return}
   const tr=e.target.closest("#readTbl tr[data-unit]");if(tr){const g=f=>tr.querySelector(`[data-f="${f}"]`);
-    for(const [k,rate] of [["w",+tr.dataset.wr||0],["e",+tr.dataset.er||0]]){const o=+g(k+"Prev").value||0,cv=g(k+"Curr").value;const c=cv===""?null:Math.max(0,+cv-o);
-      tr.querySelector(`[data-o="${k}u"]`).textContent=c==null?"":n0(c);tr.querySelector(`[data-o="${k}a"]`).textContent=c==null?"":n0(Math.round(c*rate))}}
+    for(const [k,rate] of [["w",+tr.dataset.wr||0],["e",+tr.dataset.er||0]]){const o=+g(k+"Prev").value||0,cv=g(k+"Curr").value;const c=cv===""?null:meterUnits(o,cv);
+      tr.querySelector(`[data-o="${k}u"]`).textContent=c==null?"":nR(c);tr.querySelector(`[data-o="${k}a"]`).textContent=c==null?"":n0(Math.round(c*rate))}}
 });
 document.addEventListener("change",e=>{
   if(e.target.id==="invf"){filters.invStatus=e.target.value;render()}
@@ -2765,8 +2768,8 @@ function pickPhoto(unitId,kind){
 }
 function viewPhoto(id,cap){openModal(esc(cap||"Meter photo"),`<img class="bigphoto" src="${esc(blobUrl(id))}" alt="${esc(cap||"Meter photo")}">`,`<a class="btn" href="${esc(blobUrl(id))}" target="_blank" rel="noopener">Open full size</a><button class="btn primary" data-a="close">Done</button>`,true)}
 function meterPhotosHTML(m,unitId){const r=reading(m,unitId);if(!r)return "";const f=[];
-  if(r.wPhoto)f.push(`<figure><img src="${esc(blobUrl(r.wPhoto))}" alt="Water meter photo"><figcaption>Water meter${r.wCurr!==""&&r.wCurr!=null?", closing reading "+n0(r.wCurr):""}</figcaption></figure>`);
-  if(r.ePhoto)f.push(`<figure><img src="${esc(blobUrl(r.ePhoto))}" alt="Electricity meter photo"><figcaption>Electricity meter${r.eCurr!==""&&r.eCurr!=null?", closing reading "+n0(r.eCurr):""}</figcaption></figure>`);
+  if(r.wPhoto)f.push(`<figure><img src="${esc(blobUrl(r.wPhoto))}" alt="Water meter photo"><figcaption>Water meter${r.wCurr!==""&&r.wCurr!=null?", closing reading "+nR(r.wCurr):""}</figcaption></figure>`);
+  if(r.ePhoto)f.push(`<figure><img src="${esc(blobUrl(r.ePhoto))}" alt="Electricity meter photo"><figcaption>Electricity meter${r.eCurr!==""&&r.eCurr!=null?", closing reading "+nR(r.eCurr):""}</figcaption></figure>`);
   return f.length?`<div class="mphotos">${f.join("")}</div>`:""}
 
 /* ---------- move-in billing on the Add tenant form ---------- */
@@ -3925,7 +3928,7 @@ function utilSmsText(b){
   const rows=[`Dear ${/^name not/i.test(t.name||"")||!t.name?"Tenant":String(t.name).split(/[ /]/)[0]},`,`Your ${monthLabel(b.month)} bill for House ${unitName(u)} is KES ${n0(tot)}`];
   for(const l of ls){rows.push("");
     rows.push(`${l.nm}: KES ${n0(l.net)}`);
-    if(l.open!=null)rows.push(`Previous reading: ${n0(l.open)}`,`Current reading: ${n0(l.close)}`,`Units used: ${n0(l.units)}`,`Rate per unit: KES ${n0(l.rate)}`)}
+    if(l.open!=null)rows.push(`Previous reading: ${nR(l.open)}`,`Current reading: ${nR(l.close)}`,`Units used: ${nR(l.units)}`,`Rate per unit: KES ${nR(l.rate)}`)}
   rows.push("",`Pay by ${fmtDate(b.dueDate)}`,`Paybill {paybill}, Account {account}`,"{company}");
   return smsLines(rows,v);
 }
