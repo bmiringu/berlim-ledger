@@ -1132,6 +1132,20 @@ html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-trac
 .owed-note .sub{display:block;color:#6b5a5a;font-size:12px}
 .owed-sub{font-weight:400;font-size:11.5px;line-height:1.35}
 .owed-sub span{display:block;white-space:nowrap}
+
+.pm-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 14px;align-items:end;margin-bottom:10px}
+.pm-top .pm-sms{align-self:center}
+.pm-top .pm-hint{grid-column:1/-1;margin:0}
+.pm-tbl{min-width:860px}
+.pm-tbl td{padding:4px 6px;vertical-align:middle}
+.pm-tbl .pm-n{color:var(--muted);width:28px;text-align:right}
+.pm-tbl select,.pm-tbl input{width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:#fff}
+.pm-tbl .pm-t{min-width:250px}.pm-tbl .pm-a{min-width:100px;text-align:right}.pm-tbl .pm-r{min-width:130px}.pm-tbl .pm-m{min-width:150px}.pm-tbl .pm-d{min-width:140px}
+.pm-tbl tr.pm-bad td{background:#FBEDEC}
+.pm-tbl .pm-x{font-size:15px;padding:4px 6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.rp-what{background:#F4EEDF;border-radius:8px;padding:10px 12px;line-height:1.5}
+.rev-stamp{border:2px solid #B4232A;color:#B4232A;font-weight:700;padding:8px 12px;border-radius:6px;margin:10px 0;text-align:center}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -1273,6 +1287,8 @@ const invAmt=i=>i.reversed?0:(+i.total||0);
 /* How payments are applied to bills. Each payment first pays the rent of the month it was made in, then the oldest unpaid
    amounts (within a month: rent, then water, garbage and other charges, then late payment penalties). Credit notes count as
    payments on their date. Gives, for every bill, what is paid and what is left of its rent, other charges and penalty. */
+/* a reversed payment and its reversal entry cancel out: neither pays any bill */
+function payGone(x){return !!(x&&(x.reversed||x.reversalOf))}
 let _alMemo={k:null,v:null};
 const AL_ORDER={rent:0,other:1,pen:2};
 function allocAll(){
@@ -1290,7 +1306,7 @@ function allocAll(){
       P.parts={rent,other,pen};P.left={rent,other,pen};const m=i.adj?"0000-00":i.month;
       for(const part of ["rent","other","pen"])if(P.parts[part]>0.0001)B.push({id:i.id,m,part,a:i.adj?0:1,o:AL_ORDER[part]})}
     B.sort((a,b)=>a.m.localeCompare(b.m)||a.a-b.a||a.o-b.o);
-    for(const p of payT[tid]||[])pays.push({date:p.date||"",amount:+p.amount||0});
+    for(const p of payT[tid]||[])if(!payGone(p))pays.push({date:p.date||"",amount:+p.amount||0});
     pays.sort((a,b)=>a.date.localeCompare(b.date));
     for(const p of pays){let amt=p.amount;if(!(amt>0))continue;const pm=p.date.slice(0,7);
       const take=b=>{const P=inv[b.id],x=Math.min(amt,P.left[b.part]);if(!(x>0))return;P.left[b.part]-=x;P.paid+=x;amt-=x;(dated[b.id]||(dated[b.id]=[])).push({d:p.date,amt:x,part:b.part})};
@@ -1650,10 +1666,10 @@ function vPayments(){
   const list=S.payments.filter(p=>(p.date||"").slice(0,7)===month).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   const tot=list.reduce((s,p)=>s+(+p.amount||0),0);
   const by={};list.forEach(p=>by[p.method]=(by[p.method]||0)+(+p.amount||0));
-  return `<div class="pagehead"><h1>Payments received, ${monthLabel(month)}</h1><div class="row">${downloads?`<button class="btn" data-a="csvPay">Export CSV</button>`:""}${can("payments")?`<button class="btn" data-a="mpImport">Import M-Pesa statement</button>`:""}<button class="btn primary" data-a="pay">Record payment</button></div>
+  return `<div class="pagehead"><h1>Payments received, ${monthLabel(month)}</h1><div class="row">${downloads?`<button class="btn" data-a="csvPay">Export CSV</button>`:""}${can("payments")?`<button class="btn" data-a="mpImport">Import M-Pesa statement</button><button class="btn" data-a="payMany">Record several payments</button>`:""}<button class="btn primary" data-a="pay">Record payment</button></div>
   <p>${Object.entries(by).map(([m,v])=>esc(m)+" "+kes(v)).join(" · ")||"Nothing received this month yet."}</p></div>
   <div class="card"><div class="tw">${list.length?`<table><thead><tr><th>Date</th><th>Receipt</th><th>Tenant</th><th>Method</th><th>M-Pesa / bank code</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-  ${list.map(p=>{const t=get("tenants",p.tenantId),u=t?get("units",t.unitId):null;return `<tr><td>${fmtDate(p.date)}</td><td><button class="link" data-a="rct" data-id="${p.id}">${esc(p.receiptNo)}</button></td><td>${esc(t?t.name:"?")}<span class="sub">${esc((propOf(u)||{}).code||"")} ${esc(unitName(u))}</span></td><td>${esc(p.method)}</td><td>${p.ref?`<strong>${esc(p.ref)}</strong>${p.split?' <span class="pill p-warn" title="One payment shared across this tenant\'s houses">Split</span>':""}`:`<button class="link" data-a="editpay" data-id="${p.id}">Add code</button>`}</td><td class="num">${n0(p.amount)}</td><td class="num"><button class="btn sm" data-a="editpay" data-id="${p.id}">Edit</button> <button class="btn sm" data-a="rct" data-id="${p.id}">Receipt</button> <button class="btn sm danger" data-a="delpay" data-id="${p.id}">Delete</button></td></tr>`}).join("")}
+  ${list.map(p=>{const t=get("tenants",p.tenantId),u=t?get("units",t.unitId):null;return `<tr><td>${fmtDate(p.date)}</td><td><button class="link" data-a="rct" data-id="${p.id}">${esc(p.receiptNo)}</button></td><td>${esc(t?t.name:"?")}<span class="sub">${esc((propOf(u)||{}).code||"")} ${esc(unitName(u))}</span></td><td>${esc(p.method)}</td><td>${p.reversalOf?`<span class="pill p-mute">Reversal</span><span class="sub">of ${esc((get("payments",p.reversalOf)||{}).receiptNo||"")}${(get("payments",p.reversalOf)||{}).ref?" · "+esc(get("payments",p.reversalOf).ref):""}</span>`:p.ref?`<strong>${esc(p.ref)}</strong>${p.split?' <span class="pill p-warn" title="One payment shared across this tenant\'s houses">Split</span>':""}${p.reversed?`<span class="pill p-bad">Reversed</span><span class="sub">${fmtDate(p.revDate)}: ${esc(p.revReason||"")}</span>`:""}`:p.reversed?`<span class="pill p-bad">Reversed</span><span class="sub">${fmtDate(p.revDate)}: ${esc(p.revReason||"")}</span>`:`<button class="link" data-a="editpay" data-id="${p.id}">Add code</button>`}</td><td class="num">${p.reversed?`<s>${n0(p.amount)}</s>`:p.reversalOf?"-"+n0(-p.amount):n0(p.amount)}</td><td class="num">${p.reversalOf?(can("payments")?`<button class="btn sm" data-a="unrevpay" data-id="${p.id}">Undo reversal</button>`:""):p.reversed?`<button class="btn sm" data-a="rct" data-id="${p.id}">Receipt</button>`:`<button class="btn sm" data-a="editpay" data-id="${p.id}">Edit</button> <button class="btn sm" data-a="rct" data-id="${p.id}">Receipt</button>${can("payments")?` <button class="btn sm" data-a="revpay" data-id="${p.id}">Reverse</button>`:""} <button class="btn sm danger" data-a="delpay" data-id="${p.id}">Delete</button>`}</td></tr>`}).join("")}
   </tbody><tfoot><tr><td colspan="5">${list.length} payments</td><td class="num">${n0(tot)}</td><td></td></tr></tfoot></table>`:`<div class="empty">No payments dated ${monthLabel(month)}.</div>`}</div></div>`;
 }
 
@@ -1751,7 +1767,7 @@ function invoiceText(i){
 }
 function receiptHTML(p){
   const t=get("tenants",p.tenantId)||{},u=get("units",t.unitId)||{},C=compute(),bal=C.ten[t.id]?C.ten[t.id].balance:0;
-  return `<div class="doc">${docHead("Receipt",p.receiptNo)}
+  return `<div class="doc">${docHead(p.reversalOf?"Payment reversal":"Receipt",p.receiptNo)}${p.reversed?`<div class="rev-stamp">REVERSED on ${fmtDate(p.revDate)}: ${esc(p.revReason||"")}. This payment no longer counts.</div>`:p.reversalOf?`<div class="rev-stamp">Reversal of ${esc((get("payments",p.reversalOf)||{}).receiptNo||"")}: KES ${n0(-p.amount)} taken back off the account.</div>`:""}
   <div class="meta"><div><h4>Received from</h4><strong>${esc(t.name)}</strong><br>House ${esc(u.label)}, ${esc((propOf(u)||{}).code||"")} ${esc((propOf(u)||{}).name||"")}</div><div style="text-align:right"><h4>Details</h4>Date: ${fmtDate(p.date)}<br>Method: ${esc(p.method)}<br>${esc(refLabel(p.method))}: <strong>${esc(p.ref||"not recorded")}</strong>${p.split?" (split payment)":""}</div></div>
   <table><tbody><tr><td>Amount received</td><td class="num"><strong>KES ${n0(p.amount)}</strong></td></tr>${p.note?`<tr><td colspan="2">${esc(p.note)}</td></tr>`:""}<tr><td>Account balance after all payments</td><td class="num">${bal<0?"Credit KES "+n0(-bal):"KES "+n0(bal)}</td></tr></tbody></table>
   <div class="foot">Received by ${esc(S.settings.company)} as managing agent on behalf of the landlord. Thank you.</div></div>`;
@@ -1901,7 +1917,7 @@ function formUnit(id,propId){
   document.getElementById("fU").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
     if(await save("units",{...(u||{id:uid()}),propertyId:d.propertyId,label:d.label.trim(),type:d.type,rent:+d.rent||0,deposit:+d.deposit||0,wStart:+d.wStart||0,waterFixed:d.waterFixed===""?null:+d.waterFixed,elecFixed:+d.elecFixed||0,serviceFixed:d.serviceFixed===""||d.serviceFixed==null?null:+d.serviceFixed,block:(d.block||"").trim(),floor:d.floor===""?null:+d.floor,bedrooms:d.bedrooms===""?null:+d.bedrooms,bathrooms:d.bathrooms===""?null:+d.bathrooms,area:+d.area||0,ustatus:d.ustatus||""})){closeModal();toast("Unit saved")}};
 }
-function formPay(tid){
+function formPay(tid,pre){
   const C=compute();
   const ts=S.tenants.filter(t=>t.active||t.unitId).sort((a,b)=>sortUnits(get("units",a.unitId)||{label:""},get("units",b.unitId)||{label:""}));
   if(!ts.length){openModal("No tenants yet","<p style='margin:0'>Add a tenant before recording payments.</p>",`<button class="btn" data-a="close">Close</button>`);return}
@@ -1930,6 +1946,7 @@ function formPay(tid){
     if(list.length===1)sel.value=list[0].id;fill()};
   pySms=wireSmsBox("pySms",()=>{const t=get("tenants",sel.value);if(!t||!smsPhone(t.phone)||t.noSms)return null;return payReceiptText(t,am.value,"")});am.addEventListener("input",()=>pySms.refresh());
   pc.addEventListener("input",houses);sel.onchange=fill;if(exMode){const k=sel.value;setMode(true);if(tid)sel.value=tid;fill()}else houses();if(!pc.value)pc.focus();else if(!sel.value)sel.focus();wireMethod();
+  if(pre){am.value=pre.amount||"";const dI=document.getElementById("py-d");if(dI&&pre.date)dI.value=pre.date;const mI=document.getElementById("py-m");if(mI&&pre.method){mI.value=pre.method;if(mI.onchange)mI.onchange()}const rI=document.getElementById("py-r");if(rI)rI.value=pre.ref||"";const nI=document.getElementById("py-n");if(nI&&pre.note)nI.value=pre.note;if(pySms)pySms.refresh()}
   document.getElementById("fPay").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
     const ref=d.ref.trim().toUpperCase(),split=d.split==="on",er=refError(d.method,ref,null,d.tenantId,split);
     if(er){document.getElementById("payErr").textContent=er;return}
@@ -1963,7 +1980,7 @@ function payMethodFields(method,ref){method=method||"M-Pesa";return `<div class=
 function wireMethod(){const m=document.getElementById("py-m");if(!m)return;m.onchange=()=>{document.getElementById("py-rl").textContent=refLabel(m.value);const r=document.getElementById("py-r");r.placeholder=m.value==="M-Pesa"?"e.g. SKD4H7XQ2P":"";document.getElementById("py-rh").textContent=m.value==="M-Pesa"?"10 letters and numbers from the M-Pesa message":m.value.startsWith("Bank")?"Reference on the bank slip or transfer":""}}
 /* same person renting several houses or shops: same phone number or same name */
 function samePerson(a,b){if(!a||!b)return false;if(a.id===b.id)return true;const pa=smsPhone(a.phone),pb=smsPhone(b.phone);if(pa&&pb)return pa===pb;return (a.name||"").trim().toLowerCase()===(b.name||"").trim().toLowerCase()&&!!(a.name||"").trim()}
-function refUses(ref,selfId){const xs=S.payments.filter(p=>p.id!==selfId&&(p.ref||"").toUpperCase()===ref).map(p=>({tenantId:p.tenantId,amount:+p.amount||0,pending:false}));
+function refUses(ref,selfId){const xs=S.payments.filter(p=>p.id!==selfId&&!payGone(p)&&(p.ref||"").toUpperCase()===ref).map(p=>({tenantId:p.tenantId,amount:+p.amount||0,pending:false}));
   for(const a of S.approvals||[])if(a.status==="pending")for(const o of a.ops||[])if(o.op==="set"&&o.col==="payments"&&o.obj&&o.obj.id!==selfId&&(o.obj.ref||"").toUpperCase()===ref)xs.push({tenantId:o.obj.tenantId,amount:+o.obj.amount||0,pending:true});return xs}
 function refError(method,ref,selfId,tenantId,split){
   if(method==="M-Pesa"){if(!ref)return "Enter the M-Pesa code from the payment message.";if(!/^[A-Z0-9]{10}$/.test(ref))return "M-Pesa codes are 10 letters and numbers, e.g. SKD4H7XQ2P.";}
@@ -2008,7 +2025,9 @@ function statementData(tid){
     i.lines.forEach((l,k)=>{const amt=+l.amount||0;const dd=l.kind==="penalty"?(l.penDate||penaltyDay(i)):i.issueDate;rows.push({d:dd,o:1+CO[catOf(i)]*0.1+k*0.001,ref:i.no,inv:k===0&&!i.reversed?i.id:null,desc:(l.kind==="rent"?l.desc:`${l.desc}, ${monthLabel(i.month)}`),dr:amt>0?amt:0,cr:amt<0?-amt:0})});
     if(i.reversed)rows.push({d:i.reversedAt||i.issueDate,o:1.5,ref:i.no,desc:`Reversal of ${CATS[catOf(i)].title.toLowerCase()}: ${i.reverseReason||""}`,dr:0,cr:+i.total||0});
   }
-  for(const x of S.payments.filter(x=>x.tenantId===tid))rows.push({d:x.date,o:2,ref:x.ref||x.receiptNo||"",desc:`Payment received, ${x.method}${x.ref?"":" (no code recorded)"}, receipt ${x.receiptNo||""}`,dr:0,cr:+x.amount||0});
+  for(const x of S.payments.filter(x=>x.tenantId===tid)){const a=+x.amount||0;
+    if(x.reversalOf){const o=get("payments",x.reversalOf)||{};rows.push({d:x.date,o:2.5,ref:o.ref||o.receiptNo||"",desc:`Payment ${o.receiptNo||""} reversed: ${o.revReason||""}`,dr:-a,cr:0});continue}
+    rows.push({d:x.date,o:2,ref:x.ref||x.receiptNo||"",desc:`Payment received, ${x.method}${x.ref?"":" (no code recorded)"}, receipt ${x.receiptNo||""}${x.reversed?" (reversed "+fmtDate(x.revDate)+")":""}`,dr:0,cr:a})}
   rows.sort((a,b)=>a.d.localeCompare(b.d)||a.o-b.o);
   let run=0;rows.forEach(r=>{run+=r.dr-r.cr;r.bal=run});
   return {t,u,p,rows,balance:run};
@@ -3453,7 +3472,7 @@ async function smsAuto(){
 }
 /* after a new payment is saved */
 async function smsOnPayment(p){
-  if(!smsReady())return;const c=smsCfg();if(p.method==="Settled before system")return;if(!p.smsText&&(!c.on||!c.payMsg))return;
+  if(!smsReady()||p.reversalOf||!(+p.amount>0))return;const c=smsCfg();if(p.method==="Settled before system")return;if(!p.smsText&&(!c.on||!c.payMsg))return;
   const t=get("tenants",p.tenantId);if(!t||t.noSms||!smsPhone(t.phone))return;
   if(p.smsOff)return;
   await smsQueue(withSched([smsDoc("pay-"+p.id,t,p.smsText?String(p.smsText).replace(/\{receipt\}/g,p.receiptNo||""):smsFill(c.tplPay,smsVars(t,{amount:n0(p.amount),receipt:p.receiptNo||"",date:fmtDate(p.date)})),"Payment received")],p.smsAt&&p.smsAt>new Date().toISOString()?p.smsAt:""));
@@ -3857,7 +3876,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 
 
 /* ===== Management (admin only): income and portfolio analysis ===== */
-function lastPayDate(tid){let d="";for(const x of S.payments)if(x.tenantId===tid&&(x.date||"")>d)d=x.date;return d}
+function lastPayDate(tid){let d="";for(const x of S.payments)if(x.tenantId===tid&&!payGone(x)&&(x.date||"")>d)d=x.date;return d}
 function vacantSince(uid){let d="";for(const t of S.tenants)if(t.unitId===uid&&!t.active&&(t.moveOut||"")>d)d=t.moveOut;return d}
 function mgmtData(){
   const C=compute(),m=month;
@@ -6346,7 +6365,7 @@ async function llHistoryFix(){if(llHistRunning||!ME.admin||mode!=="cloud"||(S.se
 /* ---------- late penalties: what a tenant paid by the penalty day counts for that month, even when older arrears were owing ---------- */
 /* paid on time = what the tenant paid from the 1st of the month up to the penalty day, even if older arrears took it first */
 function onTimePaid(i,pf){const fifo=paidBy(i.id,pf),from=i.month+"-01";
-  const win=S.payments.filter(x=>x.tenantId===i.tenantId&&x.method!=="Settled before system"&&(x.date||"")>=from&&(x.date||"")<=pf).reduce((s,x)=>s+(+x.amount||0),0);
+  const win=S.payments.filter(x=>x.tenantId===i.tenantId&&!payGone(x)&&x.method!=="Settled before system"&&(x.date||"")>=from&&(x.date||"")<=pf).reduce((s,x)=>s+(+x.amount||0),0);
   return Math.max(fifo,win)}
 /* after payments are recorded or changed: penalties those payments show were not owed come off straight away */
 async function penOffAfterPay(tids){if(mode!=="cloud"||!tids.size)return;
@@ -6362,6 +6381,104 @@ function owedCardHTML(){const O=owedTotals(),cm=monthLabel(O.cm),rows=Object.val
   return `<div class="card"><div class="ch"><h2>What tenants owe</h2><span class="hint">From the tenant accounts, as at ${fmtDate(todayStr)}. Each payment pays that month's rent first, then the oldest amounts owing.${O.ahead?` Tenants in credit have paid KES ${n0(O.ahead)} ahead; the Tenants owe figure above is after taking that off.`:""}</span></div><div class="tw"><table><thead><tr><th>Property</th><th class="num">Arrears from before ${esc(cm)}</th><th class="num">${esc(cm)} rent</th><th class="num">Water, garbage, other</th><th class="num">Late payment penalties</th><th class="num">Total owing</th></tr></thead><tbody>
    ${rows.map(r=>`<tr><td><span class="code">${esc(r.p.code||"-")}</span> ${esc(r.p.name||"No property")}<span class="sub">${r.n} tenant${r.n===1?"":"s"}${r.ex?" · KES "+n0(r.ex)+" from tenants who moved out":""}</span></td><td class="num">${n0(r.prev)}</td><td class="num">${n0(r.rent)}</td><td class="num">${n0(r.other)}</td><td class="num">${n0(r.pen)}</td><td class="num"><strong>${n0(r.total)}</strong></td></tr>`).join("")}</tbody>
    <tfoot><tr><td><strong>Total</strong></td><td class="num"><strong>${n0(O.all.prev)}</strong></td><td class="num"><strong>${n0(O.all.rent)}</strong></td><td class="num"><strong>${n0(O.all.other)}</strong></td><td class="num"><strong>${n0(O.all.pen)}</strong></td><td class="num"><strong>${n0(O.all.total)}</strong></td></tr></tfoot></table></div></div>`}
+/* ---------- reversing a payment: the original stays on record, marked reversed, with an opposite entry linked to it ---------- */
+const REV_PAY_REASONS=["Recorded against the wrong tenant or house","Wrong amount entered","Entered twice","Payment cancelled or bounced","Refunded to the tenant","Other"];
+function formReversePay(id){const p=get("payments",id);if(!p)return;
+  if(payGone(p)){toast(p.reversalOf?"This is already a reversal entry.":"This payment has already been reversed.");return}
+  if(!(+p.amount>0)){toast("Only a payment received can be reversed.");return}
+  const t=get("tenants",p.tenantId)||{},u=get("units",t.unitId),P=propOf(u)||{};
+  openModal("Reverse payment "+esc(p.receiptNo||""),`<form id="fRp" class="fg">
+   <div class="full rp-what"><strong>${esc(t.name||"Tenant")}</strong> · ${esc(P.code||"")} House ${esc(unitName(u))}<br>${fmtDate(p.date)} · ${esc(p.method)}${p.ref?" · "+esc(p.ref):""} · <strong>KES ${n0(p.amount)}</strong></div>
+   <div class="f"><label for="rp-r">Reason</label><select id="rp-r" name="reason" required>${REV_PAY_REASONS.map(r=>`<option>${r}</option>`).join("")}</select></div>
+   <div class="f"><label for="rp-d">Date of the reversal</label><input id="rp-d" name="date" type="date" value="${todayStr}" min="${esc(p.date||"")}" required></div>
+   <div class="f full"><label for="rp-n">Note (optional)</label><input id="rp-n" name="note" placeholder="e.g. belongs to House B4"></div>
+   <p class="full hint" style="margin:0">The payment stays on record, marked reversed, and an opposite entry of KES -${n0(p.amount)} is added on the date above. ${esc((t.name||"The tenant").split(" ")[0])}'s balance goes back up by KES ${n0(p.amount)} and the bills it paid show as unpaid again.${p.ref?` The code ${esc(p.ref)} can then be recorded again, for example against the right house.`:""} No text is sent to the tenant.</p>
+   <div class="err full" id="rpErr"></div></form>`,
+   `<button class="btn" data-a="close">Cancel</button><button class="btn danger" form="fRp" type="submit">Reverse payment</button>`);
+  document.getElementById("fRp").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),err=document.getElementById("rpErr");
+    if(!d.date||d.date<(p.date||"")){err.textContent="The reversal can't be dated before the payment ("+fmtDate(p.date)+").";return}
+    const why=d.reason+(d.note.trim()?": "+d.note.trim():"");
+    const rev={id:p.id+"-rev",tenantId:p.tenantId,amount:-(+p.amount||0),date:d.date,method:p.method,ref:"",note:`Reversal of ${p.receiptNo||"payment"}${p.ref?" ("+p.ref+")":""}: ${why}`,reversalOf:p.id,receiptNo:(p.receiptNo||"RCPT")+"-R",smsOff:true};
+    const orig={...p,reversed:true,reversalId:rev.id,revReason:why,revDate:d.date,revAt:new Date().toISOString(),revBy:ME.id||""};
+    const r=await submit("payments",`Reverse payment ${p.receiptNo||""} of ${kes(p.amount)} from ${t.name||"tenant"}: ${why}`,[{op:"set",col:"payments",obj:orig},{op:"set",col:"payments",obj:rev}],"payments");
+    if(!r)return;
+    if(d.reason===REV_PAY_REASONS[0]||d.reason===REV_PAY_REASONS[1])openModal("Payment reversed",`<p style="margin:0">${esc(p.receiptNo||"The payment")} of KES ${n0(p.amount)} is reversed. Record it again now${d.reason===REV_PAY_REASONS[0]?" against the right house":" with the right amount"}? The amount, date, method and code are filled in for you.</p>`,
+      `<button class="btn" data-a="close">Not now</button><button class="btn primary" id="rpAgain">Record it again</button>`);
+    else{closeModal();toast(`${p.receiptNo||"Payment"} reversed: ${t.name||"tenant"}'s balance is up KES ${n0(p.amount)}`)}
+    const ag=document.getElementById("rpAgain");if(ag)ag.onclick=()=>formPay(d.reason===REV_PAY_REASONS[0]?null:p.tenantId,{amount:p.amount,date:p.date,method:p.method,ref:p.ref||"",note:"Re-recorded after reversing "+(p.receiptNo||"")})}}
+/* undo: the reversal entry goes, the original counts again (if its code hasn't been used since) */
+function undoReversePay(id){const x=get("payments",id);if(!x)return;const rv=x.reversalOf?x:get("payments",x.reversalId),p=rv&&get("payments",rv.reversalOf);if(!rv||!p){toast("Can't find both halves of this reversal.");return}
+  const ref=(p.ref||"").toUpperCase(),used=ref?S.payments.filter(y=>y.id!==p.id&&!payGone(y)&&(y.ref||"").toUpperCase()===ref):[];
+  if(used.length&&!p.split){const y=used[0],ty=get("tenants",y.tenantId)||{};toast(`Code ${p.ref} has since been recorded again (${ty.name||"another tenant"}, ${y.receiptNo||""}). Reverse that one first.`);return}
+  askConfirm(`Undo the reversal of ${esc(p.receiptNo||"")} (KES ${n0(p.amount)})? The payment counts again and the opposite entry is removed.`,"Undo reversal",async()=>{
+    const {reversed,reversalId,revReason,revDate,revAt,revBy,...rest}=p;
+    if(await submit("payments",`Undo reversal of ${p.receiptNo||""} (${kes(p.amount)})`,[{op:"del",col:"payments",id:rv.id},{op:"set",col:"payments",obj:rest}],"payments"))toast(`${p.receiptNo||"Payment"} counts again`)})}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;
+  if(a==="revpay"){e.preventDefault();if(!can("payments")){toast("Reversing payments needs access to payments.");return}formReversePay(b.dataset.id)}
+  else if(a==="unrevpay"){e.preventDefault();if(!can("payments")){toast("Undoing a reversal needs access to payments.");return}undoReversePay(b.dataset.id)}
+  else if(a==="payMany"){e.preventDefault();formPayMany()}});
+/* edits and deletes of either half go through the reversal instead */
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('[data-a="editpay"],[data-a="delpay"]');if(!b)return;const p=get("payments",b.dataset.id);if(!payGone(p))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(b.dataset.a==="delpay"&&p.reversalOf){undoReversePay(p.id);return}
+  toast(p.reversalOf?"This is a reversal entry. Use Undo reversal to remove it.":"This payment is reversed. Undo the reversal first if it needs changing.")},true);
+
+/* ---------- several payments at once ---------- */
+function formPayMany(){if(!can("payments")){toast("Recording payments needs access to payments.");return}
+  const C=compute(),c=smsCfg(),smsOn=smsReady(),smsDef=!!(c.on&&c.payMsg!==false);
+  const bal=t=>Math.round((C.ten[t.id]||{}).balance||0);
+  const opt=t=>{const u=get("units",t.unitId),P=propOf(u)||{},b=bal(t);return `<option value="${t.id}">${esc(P.code||"")} ${esc(unitName(u))} · ${esc(t.name||"")}${t.active?"":" (moved out)"}${b>0?" · owes "+n0(b):b<0?" · credit "+n0(-b):""}</option>`};
+  const opts=code=>{const P=code?S.properties.find(p=>(p.code||"").toUpperCase()===code):null;
+    const ts=S.tenants.filter(t=>t.unitId&&(t.active||bal(t)>0)&&(!P||(get("units",t.unitId)||{}).propertyId===P.id)).sort((a,b)=>{const ua=get("units",a.unitId)||{},ub=get("units",b.unitId)||{};return ((propOf(ua)||{}).code||"").localeCompare((propOf(ub)||{}).code||"")||(b.active-a.active)||sortUnits(ua,ub)});
+    if(P)return `<option value="">Choose the house</option>`+ts.map(opt).join("");
+    const by={};ts.forEach(t=>{const k=(propOf(get("units",t.unitId))||{}).code||"Other";(by[k]=by[k]||[]).push(t)});
+    return `<option value="">Choose the house</option>`+Object.entries(by).map(([k,xs])=>`<optgroup label="${esc(k)}">${xs.map(opt).join("")}</optgroup>`).join("")};
+  const mopts=sel=>METHODS.filter(m=>m!=="Settled before system").map(m=>`<option ${m===sel?"selected":""}>${m}</option>`).join("");
+  openModal("Record several payments",`<form id="fPm" novalidate>
+   <div class="pm-top"><div class="f"><label for="pm-pc">Property code</label><input id="pm-pc" list="pmCodes" autocomplete="off" placeholder="All properties" style="text-transform:uppercase"><datalist id="pmCodes">${sortedProps().map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join("")}</datalist></div>
+    <div class="f"><label for="pm-d">Date received</label><input id="pm-d" type="date" value="${todayStr}"></div>
+    <div class="f"><label for="pm-m">Method</label><select id="pm-m">${mopts("M-Pesa")}</select></div>
+    ${smsOn?`<label class="ck pm-sms"><input type="checkbox" id="pm-sms" ${smsDef?"checked":""}> Text each tenant a payment confirmation</label>`:""}
+    <p class="hint pm-hint">One line per payment. The date and method above fill in each new line; change any line on its own. Leave unused lines empty.</p></div>
+   <div class="tw"><table class="pm-tbl"><thead><tr><th>#</th><th>House and tenant</th><th class="num">Amount (KES)</th><th>Date</th><th>Method</th><th>M-Pesa / bank code</th><th><span class="sr">Remove</span></th></tr></thead><tbody id="pm-rows"></tbody>
+   <tfoot><tr><td></td><td><button type="button" class="btn sm" id="pm-add">Add 5 more lines</button></td><td class="num"><strong id="pm-tot">0</strong></td><td colspan="4"><span class="sub" id="pm-cnt">No payments entered yet</span></td></tr></tfoot></table></div>
+   <div class="err" id="pmErr" role="alert"></div></form>`,
+   `<button class="btn" data-a="close">Cancel</button><button class="btn primary" form="fPm" type="submit" id="pm-save">Save payments</button>`,true);
+  const body=document.getElementById("pm-rows"),pc=document.getElementById("pm-pc"),dd=document.getElementById("pm-d"),dm=document.getElementById("pm-m");
+  const row=()=>`<tr><td class="pm-n"></td><td><select class="pm-t" aria-label="House and tenant">${opts(pc.value.trim().toUpperCase())}</select></td><td><input class="pm-a" type="number" min="1" step="any" inputmode="decimal" aria-label="Amount"></td><td><input class="pm-d" type="date" value="${esc(dd.value)}" aria-label="Date received"></td><td><select class="pm-m" aria-label="Method">${mopts(dm.value)}</select></td><td><input class="pm-r" maxlength="30" autocomplete="off" style="text-transform:uppercase" aria-label="Code" placeholder="${dm.value==="M-Pesa"?"e.g. SKD4H7XQ2P":""}"></td><td><button type="button" class="link pm-x" aria-label="Remove this line">✕</button></td></tr>`;
+  const add=n=>{for(let i=0;i<n;i++)body.insertAdjacentHTML("beforeend",row());renum()};
+  const renum=()=>{[...body.rows].forEach((r,i)=>r.querySelector(".pm-n").textContent=i+1);sum()};
+  const used=r=>!!(r.querySelector(".pm-t").value||r.querySelector(".pm-a").value||r.querySelector(".pm-r").value.trim());
+  const sum=()=>{const rs=[...body.rows].filter(used),tot=rs.reduce((s,r)=>s+(+r.querySelector(".pm-a").value||0),0);
+    document.getElementById("pm-tot").textContent=n0(tot);document.getElementById("pm-cnt").textContent=rs.length?`${rs.length} payment${rs.length===1?"":"s"}, KES ${n0(tot)}`:"No payments entered yet";
+    document.getElementById("pm-save").textContent=rs.length?`Save ${rs.length} payment${rs.length===1?"":"s"}`:"Save payments"};
+  add(5);
+  body.addEventListener("input",e=>{if(e.target.matches(".pm-d,.pm-m"))e.target.dataset.own="1";e.target.closest("tr").classList.remove("pm-bad");sum()});
+  body.addEventListener("change",e=>{if(e.target.matches(".pm-m")){e.target.dataset.own="1";const r=e.target.closest("tr").querySelector(".pm-r");r.placeholder=e.target.value==="M-Pesa"?"e.g. SKD4H7XQ2P":""}sum();
+    const rs=[...body.rows];if(rs.length&&used(rs[rs.length-1]))add(1)});
+  body.addEventListener("click",e=>{const x=e.target.closest(".pm-x");if(!x)return;const r=x.closest("tr");if(body.rows.length>1)r.remove();else r.querySelectorAll("input").forEach(i=>i.value="");renum()});
+  document.getElementById("pm-add").onclick=()=>add(5);
+  dd.addEventListener("change",()=>body.querySelectorAll(".pm-d").forEach(i=>{if(!i.dataset.own)i.value=dd.value}));
+  dm.addEventListener("change",()=>body.querySelectorAll(".pm-m").forEach(s=>{if(!s.dataset.own){s.value=dm.value;s.closest("tr").querySelector(".pm-r").placeholder=dm.value==="M-Pesa"?"e.g. SKD4H7XQ2P":""}}));
+  pc.addEventListener("input",()=>{const o=opts(pc.value.trim().toUpperCase());body.querySelectorAll(".pm-t").forEach(s=>{const v=s.value;s.innerHTML=o;if([...s.options].some(x=>x.value===v))s.value=v})});
+  document.getElementById("fPm").onsubmit=async e=>{e.preventDefault();const err=document.getElementById("pmErr"),errs=[],objs=[],seen={},owed={};err.textContent="";
+    const sms=smsOn&&(document.getElementById("pm-sms")||{}).checked;
+    [...body.rows].forEach((r,i)=>{if(!used(r))return;const n=i+1,tid=r.querySelector(".pm-t").value,amt=+r.querySelector(".pm-a").value,date=r.querySelector(".pm-d").value,method=r.querySelector(".pm-m").value,ref=r.querySelector(".pm-r").value.trim().toUpperCase();
+      const bad=m=>{errs.push(`Line ${n}: ${m}`);r.classList.add("pm-bad")};
+      if(!tid)return bad("choose the house.");if(!(amt>0))return bad("enter the amount.");if(!date)return bad("enter the date.");if(date>todayStr)return bad("the date is in the future.");
+      const er=refError(method,ref,null,tid,false);if(er)return bad(er);
+      if(ref&&seen[ref])return bad(`code ${ref} is also on line ${seen[ref]}. Each code can be used once.`);if(ref)seen[ref]=n;
+      const t=get("tenants",tid);owed[tid]=(owed[tid]||0)+amt;
+      const o={id:uid(),tenantId:tid,amount:amt,date,method,ref,note:"",receiptNo:""};
+      if(sms&&t&&smsPhone(t.phone)&&!t.noSms)o.smsText=payReceiptText(t,owed[tid],"");else o.smsOff=true;
+      objs.push(o)});
+    if(errs.length){err.innerHTML=errs.map(esc).join("<br>");const f=body.querySelector(".pm-bad");if(f)f.scrollIntoView({block:"center"});return}
+    if(!objs.length){err.textContent="Enter at least one payment.";return}
+    const tot=objs.reduce((s,o)=>s+o.amount,0),first=S.payments.length;
+    const r=await submit("payments",`${objs.length} payment${objs.length===1?"":"s"} recorded together, ${kes(tot)}`,objs.map(obj=>({op:"set",col:"payments",obj,renum:"RCPT"})),"payments");
+    if(!r)return;closeModal();
+    const nos=objs.map(o=>(get("payments",o.id)||{}).receiptNo).filter(Boolean);
+    toast(r==="done"||nos.length?`${objs.length} payment${objs.length===1?"":"s"} saved, KES ${n0(tot)}${nos.length?` (receipts ${nos[0]}${nos.length>1?" to "+nos[nos.length-1]:""})`:""}`:`${objs.length} payments sent for approval`)}}
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
