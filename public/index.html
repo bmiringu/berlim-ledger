@@ -1171,6 +1171,19 @@ html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-trac
 .td-vbody{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-top:10px;color:#fff}
 .td-vbody img{max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:6px}.td-vbody iframe{width:100%;flex:1;border:0;border-radius:6px;background:#fff}
 .td-rm{font-size:12px;padding:0;text-align:left;color:#B42318;background:none;border:0;cursor:pointer}.td-rm.td-sure{font-weight:700}
+
+.lb{display:grid;gap:14px}.lb-sec h3{margin:0 0 8px;font-size:15px}
+.lb-filt{display:flex;gap:8px;flex-wrap:wrap}.lb-filt select{flex:1 1 150px;min-width:0}
+.lb-chip{margin:8px 0 0;font-size:13px;background:#F4EEDF;border-radius:8px;padding:6px 10px}
+.lb-bar{display:flex;gap:12px;align-items:center;margin:10px 0 6px;font-size:13px}.lb-bar .link{font-size:13px}
+.lb-list{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.lb-row{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:400;cursor:pointer}
+.lb-row:last-child{border-bottom:0}.lb-row input{grid-row:span 2}.lb-nm{font-weight:600}.lb-row .sub{grid-column:2}.lb-st{grid-column:3;grid-row:1/span 2;font-size:12px;color:var(--muted);text-align:right}
+.lb-opt{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;font-weight:400;cursor:pointer}.lb-opt input{margin-top:3px}.lb-opt .sub{display:block}
+.lb-opt:has(input:checked){border-color:var(--navy,#0F1E3A);background:#F7F9FC}
+#lb-t{width:100%;font:14px var(--body);padding:10px;border:1px solid var(--line);border-radius:10px}
+.lb-prev{margin-top:10px;background:#F7F9FC;border-radius:10px;padding:10px 12px}#lb-pv{white-space:pre-wrap;font-size:14px;margin:6px 0}
+.lb-tot{background:#F4EEDF;border-radius:10px;padding:10px 12px;font-size:14px}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -3726,7 +3739,7 @@ function smsNotice(opts){
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;
   if(a==="lease"){e.preventDefault();showLease(b.dataset.id)}
   else if(a==="smsNotice"){e.preventDefault();smsNotice({prop:b.dataset.prop,tid:b.dataset.tid,who:b.dataset.who})}
-  else if(a==="schedCancel"){e.preventDefault();schedCancel(b.dataset.at)}});
+  else if(a==="schedCancel"){e.preventDefault();schedCancel(b.dataset.at,b.dataset.kind||"")}});
 
 
 /* ===== security: recent sign-ins (stand-alone site) ===== */
@@ -4814,13 +4827,13 @@ const localDT=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate())+
 function schedMin(){return localDT(new Date(Date.now()+2*60000))}
 function schedDefault(){const d=new Date();d.setDate(d.getDate()+1);d.setHours(9,0,0,0);return localDT(d)}
 function schedLabel(isoT){const d=new Date(isoT);return d.toLocaleString("en-KE",{weekday:"short",day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit",hour12:true})}
-function schedListHTML(sched){if(!sched.length)return "";const groups={};sched.forEach(x=>{(groups[x.dueAt]=groups[x.dueAt]||[]).push(x)});
+function schedListHTML(sched,kind){if(!sched.length)return "";const groups={};sched.forEach(x=>{(groups[x.dueAt]=groups[x.dueAt]||[]).push(x)});
   return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 14px"><b>Scheduled messages</b>
    ${Object.keys(groups).sort().map(at=>{const g=groups[at];return `<div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;margin-top:6px">
      <div><span class="pill p-warn">${esc(schedLabel(at))}</span> <b>${g.length} SMS</b><span class="sub">${g.slice(0,6).map(x=>esc(x.name||x.to)).join(", ")}${g.length>6?" and "+(g.length-6)+" more":""}</span>
      <span class="sub" style="white-space:pre-wrap">${esc(String(g[0].text||"").slice(0,160))}${String(g[0].text||"").length>160?"…":""}</span></div>
-     <button class="btn sm danger" data-a="schedCancel" data-at="${esc(at)}">Cancel</button></div>`}).join("")}</div>`}
-async function schedCancel(at){const g=S.sms.filter(x=>x.status==="scheduled"&&x.dueAt===at);if(!g.length)return;
+     <button class="btn sm danger" data-a="schedCancel" data-at="${esc(at)}"${kind?` data-kind="${esc(kind)}"`:""}>Cancel</button></div>`}).join("")}</div>`}
+async function schedCancel(at,kind){const g=S.sms.filter(x=>x.status==="scheduled"&&x.dueAt===at&&(!kind||x.kind===kind));if(!g.length)return;
   askConfirm(`Cancel ${g.length} SMS scheduled for ${schedLabel(at)}? They will not be sent.`,"Cancel messages",async()=>{let n=0;
     for(const x of g){try{await db.collection("sms").doc(x.id).set(JSON.parse(JSON.stringify({...x,status:"cancelled",dueAt:null,cancelledAt:new Date().toISOString(),cancelledBy:ME.id||""})));n++}catch(e){}}
     smsPoke(g.map(x=>({...x,status:"cancelled"})));toast(n+" scheduled SMS cancelled")})}
@@ -5441,7 +5454,7 @@ function vSales(){
   const due=S.leads.filter(ldDue).length,wk=monthAdd(todayStr.slice(0,7),0),in7=ymdL(new Date(Date.now()+7*864e5));
   const vws=S.leads.flatMap(l=>(l.viewings||[]).map(v=>({...v,lead:l}))),upcoming=vws.filter(v=>v.status==="booked"&&v.date>=todayStr&&v.date<=in7).length;
   const seg=`<div class="seg" role="tablist">${[["pipe","Leads"+(due?` (${due} to follow up)`:"")],["list","Listings"],["view","Viewings"+(upcoming?` (${upcoming})`:"")],["perf","Performance"]].map(([k,l])=>`<button class="${tab===k?"on":""}" data-a="slTab" data-id="${k}">${l}</button>`).join("")}</div>`;
-  const head=`<div class="pagehead"><h1>Sales and lettings</h1><div class="row"><button class="btn primary" data-a="ldNew">Add a lead</button><button class="btn" data-a="lsNew">Add a listing</button>${downloads?`<button class="btn" data-a="ldCsv">Export to Excel</button>`:""}</div></div>`;
+  const head=`<div class="pagehead"><h1>Sales and lettings</h1><div class="row"><button class="btn primary" data-a="ldNew">Add a lead</button><button class="btn" data-a="lsNew">Add a listing</button>${smsReady()&&canSales()?`<button class="btn" data-a="ldBulk">Text leads</button>`:""}${downloads?`<button class="btn" data-a="ldCsv">Export to Excel</button>`:""}</div></div>`;
   let body="";
   if(tab==="pipe"){
     let xs=S.leads.filter(l=>(kind==="all"||l.kind===kind)&&(ag==="all"||(l.agent||"")===ag)&&(!q||[l.name,l.phone,l.interest,l.area,l.no].join(" ").toLowerCase().includes(q)));
@@ -5455,10 +5468,11 @@ function vSales(){
       <select data-a="slAg" aria-label="Agent"><option value="all">All agents</option>${ldAgents().map(a=>`<option ${a===ag?"selected":""}>${esc(a)}</option>`).join("")}</select>
       <input type="search" id="slQ" placeholder="Search name, phone, area" value="${esc(filters.slQ||"")}" style="min-width:220px"></div>`;
     const card=l=>{const ls=l.listingId?get("listings",l.listingId):null;return `<button class="ld-card${ldDue(l)?" due":""}" data-a="ldOpen" data-id="${l.id}"><strong>${esc(l.name)}</strong><span>${esc(ls?ls.title:l.interest||"")}${l.budget?` · ${n0(l.budget)}`:""}</span><span class="ld-meta">${l.followUp?`<em>${ldDue(l)?"Follow up ":"Next "}${fmtDate(l.followUp)}</em>`:""}${l.agent?`<i>${esc(l.agent)}</i>`:""}</span></button>`};
+    const lsched=(S.sms||[]).filter(x=>x.status==="scheduled"&&x.kind==="Lead");
     if(kind!=="all"){const st=LD_FLOW[kind].stages;
-      body=tiles+filt+`<div class="tw ld-board">${[...st,"Lost"].map(s=>{const col=xs.filter(l=>l.stage===s).sort((a,b)=>(a.followUp||"9").localeCompare(b.followUp||"9"));const shown=s==="Lost"||s===st[st.length-1]?col.slice(0,8):col;
+      body=tiles+schedListHTML(lsched,"Lead")+filt+`<div class="tw ld-board">${[...st,"Lost"].map(s=>{const col=xs.filter(l=>l.stage===s).sort((a,b)=>(a.followUp||"9").localeCompare(b.followUp||"9"));const shown=s==="Lost"||s===st[st.length-1]?col.slice(0,8):col;
         return `<section class="ld-col"><h3>${esc(s)} <span>${col.length}</span></h3>${shown.map(card).join("")||'<p class="ld-none">None</p>'}${shown.length<col.length?`<p class="ld-none">+${col.length-shown.length} more</p>`:""}</section>`}).join("")}</div>`}
-    else body=tiles+filt+`<div class="card"><div class="tw"><table><thead><tr><th>Lead</th><th>Kind</th><th>Interest</th><th>Stage</th><th>Follow up</th><th>Agent</th><th></th></tr></thead><tbody>${xs.sort((a,b)=>(ldOpen(b)-ldOpen(a))||(a.followUp||"9").localeCompare(b.followUp||"9")).map(l=>`<tr><td><strong>${esc(l.name)}</strong><span class="sub">${esc(l.phone||"")} · ${esc(l.source||"")}</span></td><td>${esc(ldFlow(l).short)}</td><td>${esc((get("listings",l.listingId)||{}).title||l.interest||"")}${l.budget?`<span class="sub">Budget ${n0(l.budget)}</span>`:""}</td><td>${esc(l.stage)}</td><td>${l.followUp?`<span class="${ldDue(l)?"pill p-bad":""}">${fmtDate(l.followUp)}</span>`:""}</td><td>${esc(l.agent||"")}</td><td class="num"><button class="btn sm" data-a="ldOpen" data-id="${l.id}">Open</button></td></tr>`).join("")||`<tr><td colspan="7" class="empty">No leads yet. Add one when someone calls, walks in or messages about a house.</td></tr>`}</tbody></table></div></div>`;
+    else body=tiles+schedListHTML(lsched,"Lead")+filt+`<div class="card"><div class="tw"><table><thead><tr><th>Lead</th><th>Kind</th><th>Interest</th><th>Stage</th><th>Follow up</th><th>Agent</th><th></th></tr></thead><tbody>${xs.sort((a,b)=>(ldOpen(b)-ldOpen(a))||(a.followUp||"9").localeCompare(b.followUp||"9")).map(l=>`<tr><td><strong>${esc(l.name)}</strong><span class="sub">${esc(l.phone||"")} · ${esc(l.source||"")}</span></td><td>${esc(ldFlow(l).short)}</td><td>${esc((get("listings",l.listingId)||{}).title||l.interest||"")}${l.budget?`<span class="sub">Budget ${n0(l.budget)}</span>`:""}</td><td>${esc(l.stage)}</td><td>${l.followUp?`<span class="${ldDue(l)?"pill p-bad":""}">${fmtDate(l.followUp)}</span>`:""}</td><td>${esc(l.agent||"")}</td><td class="num"><button class="btn sm" data-a="ldOpen" data-id="${l.id}">Open</button></td></tr>`).join("")||`<tr><td colspan="7" class="empty">No leads yet. Add one when someone calls, walks in or messages about a house.</td></tr>`}</tbody></table></div></div>`;
   }else if(tab==="list"){
     const listed=new Set(S.listings.filter(x=>x.unitId&&!["Withdrawn","Let"].includes(x.status)).map(x=>x.unitId));
     const vac=S.units.filter(u=>!activeTenantOf(u.id)&&!listed.has(u.id)&&!(propOf(u)||{}).ended).sort(sortUnits);
@@ -5466,7 +5480,7 @@ function vSales(){
     body=`${vac.length?`<div class="banner">Vacant houses with no listing: ${vac.slice(0,12).map(u=>`<button class="btn sm" data-a="lsNew" data-id="${u.id}">${esc((propOf(u)||{}).code||"")} ${esc(unitName(u))}</button>`).join(" ")}${vac.length>12?` and ${vac.length-12} more`:""}</div>`:""}
      <div class="card"><div class="tw"><table><thead><tr><th>Listing</th><th>For</th><th>Price</th><th>Status</th><th class="num">Enquiries</th><th></th></tr></thead><tbody>${xs.map(x=>{const n=S.leads.filter(l=>l.listingId===x.id).length,st=lsLive(x);
       return `<tr><td><strong>${esc(x.title)}</strong><span class="sub">${esc(x.no||"")} · ${esc(x.location||"")}${x.ptype?" · "+esc(x.ptype):""}</span></td><td>${x.kind==="sale"?"Sale":"Rent"}</td><td>${lsPrice(x)}</td><td>${lsPill(st)}</td><td class="num">${n}</td>
-       <td class="num" style="white-space:nowrap"><button class="btn sm gold" data-a="lsShare" data-id="${x.id}">Share</button><button class="btn sm" data-a="lsEdit" data-id="${x.id}">Edit</button></td></tr>`}).join("")||`<tr><td colspan="6" class="empty">No listings yet. List a vacant house or a property for sale, then share the advert on WhatsApp or by SMS.</td></tr>`}</tbody></table></div></div>`;
+       <td class="num" style="white-space:nowrap">${n&&smsReady()&&canSales()?`<button class="btn sm" data-a="ldBulk" data-listing="${x.id}">Text enquirers</button> `:""}<button class="btn sm gold" data-a="lsShare" data-id="${x.id}">Share</button><button class="btn sm" data-a="lsEdit" data-id="${x.id}">Edit</button></td></tr>`}).join("")||`<tr><td colspan="6" class="empty">No listings yet. List a vacant house or a property for sale, then share the advert on WhatsApp or by SMS.</td></tr>`}</tbody></table></div></div>`;
   }else if(tab==="view"){
     const from=ymdL(new Date(Date.now()-14*864e5)),xs=vws.filter(v=>v.date>=from).sort((a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||"")));
     body=`<div class="card"><div class="tw"><table><thead><tr><th>When</th><th>Who</th><th>Property</th><th>Agent</th><th>Status</th><th></th></tr></thead><tbody>${xs.map(v=>{const l=v.lead,ls=get("listings",v.listingId||l.listingId);
@@ -6643,6 +6657,83 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
   if(a==="tdOpen"){tdOpen(b.dataset.id,b.dataset.doc);return}
   if(!can("tenants")){toast("Your access doesn't include this. Ask the admin.");return}
   if(a==="tdAdd")tdAdd(b.dataset.id,b.dataset.kind);else tdRm(b)},true);
+/* ---------- text many leads at once: individually (each with their own name) or as a group (the same words for everyone), now or at a set time ---------- */
+const LB_PERSON=/\{(name|fullname|interest|agent)\}/;
+const LB_DEF={ind:"Dear {name},\n\n\n{company} {phone}",grp:"Hello,\n\n\n{company} {phone}"};
+function ldSmsVars(l,grp){const s=S.settings||{},v={company:s.company||"Berlim Homes Ltd",phone:(s.phone||"").split("/")[0].trim()};if(grp||!l)return v;
+  const ls=l.listingId?get("listings",l.listingId):null;return {...v,name:String(l.name||"").trim().split(/\s+/)[0]||"",fullname:l.name||"",interest:ls?ls.title:(l.interest||""),agent:l.agent||""}}
+/* leads that match the filters and can get an SMS: one per phone number */
+function ldBulkPool(f){const seen=new Set(),out=[],skip={nophone:0,dup:0};
+  for(const l of S.leads){if(f.kind!=="all"&&l.kind!==f.kind)continue;if(f.agent!=="all"&&(l.agent||"")!==f.agent)continue;if(f.listingId&&l.listingId!==f.listingId)continue;
+    if(f.stage==="open"&&!ldOpen(l))continue;if(f.stage==="lost"&&l.stage!=="Lost")continue;if(!["open","all","lost"].includes(f.stage)&&l.stage!==f.stage)continue;
+    if(f.q&&![l.name,l.phone,l.interest,l.area,l.no].join(" ").toLowerCase().includes(f.q))continue;
+    const ph=smsPhone(l.phone);if(!ph){skip.nophone++;continue}if(seen.has(ph)){skip.dup++;continue}seen.add(ph);out.push(l)}
+  out.sort((a,b)=>String(a.name||"").localeCompare(String(b.name||"")));return {out,skip}}
+function formLdBulk(pre){if(!smsReady()){toast("SMS works once the ledger is connected.");return}pre=pre||{};
+  const f={kind:pre.listingId?"all":(filters.slKind||"let"),agent:pre.listingId?"all":(filters.slAg||"all"),stage:"open",listingId:pre.listingId||"",q:pre.listingId?"":(filters.slQ||"").trim().toLowerCase()};
+  const off=new Set();let mode="ind",edited=false,armed=0;const ls=f.listingId?get("listings",f.listingId):null,st=smsState();
+  const stageOpts=()=>{const base=[["open","Open leads"],["all","All leads, including won and lost"],["lost","Lost leads"]];
+    return f.kind==="all"?base:[...base,...LD_FLOW[f.kind].stages.map(s=>[s,"Stage: "+s])]};
+  openModal(ls?"Text everyone who asked about "+esc(ls.title):"Text leads",`<div class="lb">
+   <section class="lb-sec"><h3>Who gets it</h3>
+    <div class="lb-filt"><select id="lb-k" aria-label="Kind of lead"${ls?" disabled":""}>${[["all","All kinds"],...Object.entries(LD_FLOW).map(([k,x])=>[k,x.label])].map(([k,l])=>`<option value="${k}" ${k===f.kind?"selected":""}>${esc(l)}</option>`).join("")}</select>
+     <select id="lb-s" aria-label="Stage"></select>
+     <select id="lb-a" aria-label="Agent"><option value="all">All agents</option>${ldAgents().map(a=>`<option ${a===f.agent?"selected":""}>${esc(a)}</option>`).join("")}</select></div>
+    ${ls?`<p class="lb-chip">Only enquiries for <b>${esc(ls.title)}</b></p>`:""}${f.q?`<p class="lb-chip" id="lb-qc">Only leads matching “${esc(f.q)}” <button type="button" class="link" id="lb-qx">Show all</button></p>`:""}
+    <div class="lb-bar"><b id="lb-cnt"></b><span style="flex:1"></span><button type="button" class="link" id="lb-all">Tick all</button><button type="button" class="link" id="lb-none">Untick all</button></div>
+    <div class="lb-list" id="lb-list" role="group" aria-label="Leads to text"></div><p class="hint" id="lb-skip"></p></section>
+   <section class="lb-sec"><h3>How to send it</h3>
+    <label class="lb-opt"><input type="radio" name="lb-mode" value="ind" checked><span><b>Individually</b><span class="sub">Each lead gets their own message with their name in it, like “Dear Mary”.</span></span></label>
+    <label class="lb-opt"><input type="radio" name="lb-mode" value="grp"><span><b>As a group</b><span class="sub">One message, word for word the same for everyone.</span></span></label>
+    <p class="hint" style="margin:6px 0 0">Either way, each person gets an ordinary SMS on their own phone. Nobody sees who else got it.</p></section>
+   <section class="lb-sec"><h3>Message</h3><textarea id="lb-t" rows="6" aria-label="Message">${esc(LB_DEF.ind)}</textarea><span class="hint" id="lb-fill"></span>
+    <div class="lb-prev"><span class="sub" id="lb-pn"></span><div id="lb-pv"></div><span class="hint" id="lb-len"></span></div></section>
+   <section class="lb-sec"><h3>When</h3>${schedRow("lb")}</section>
+   <div class="lb-tot" id="lb-tot"></div></div>`,
+   `<button class="btn" data-a="close">Cancel</button><button class="btn primary" id="lb-go">Send</button>`,true);
+  const $=id=>document.getElementById(id),ta=$("lb-t"),go=$("lb-go"),later=()=>(document.querySelector('input[name="lb-when"]:checked')||{}).value==="later";
+  const pool=()=>ldBulkPool(f),picked=()=>pool().out.filter(l=>!off.has(l.id));
+  const textFor=l=>smsFill(ta.value,ldSmsVars(l,mode==="grp"));
+  const fillStages=()=>{const sel=$("lb-s");sel.innerHTML=stageOpts().map(([k,l])=>`<option value="${esc(k)}" ${k===f.stage?"selected":""}>${esc(l)}</option>`).join("")};
+  const drawList=()=>{const {out,skip}=pool();
+    $("lb-list").innerHTML=out.length?out.map(l=>`<label class="lb-row"><input type="checkbox" data-id="${esc(l.id)}" ${off.has(l.id)?"":"checked"}><span class="lb-nm">${esc(l.name||"No name")}</span><span class="sub">${esc(l.phone||"")}</span><span class="lb-st">${esc(ldFlow(l).short)} · ${esc(l.stage||"")}</span></label>`).join(""):`<p class="sub" style="padding:10px">No leads with a phone number match these choices.</p>`;
+    const sk=[skip.nophone?`${skip.nophone} without a phone number that can get SMS`:"",skip.dup?`${skip.dup} sharing a number with another lead (they get one SMS)`:""].filter(Boolean);
+    $("lb-skip").textContent=sk.length?"Left out: "+sk.join("; ")+".":"";
+    $("lb-list").querySelectorAll("input[type=checkbox]").forEach(c=>c.onchange=()=>{c.checked?off.delete(c.dataset.id):off.add(c.dataset.id);refresh()});refresh()};
+  const refresh=()=>{const sel=picked(),all=pool().out.length,grp=mode==="grp",bad=grp&&LB_PERSON.test(ta.value),empty=ta.value.trim()===LB_DEF[mode].trim()||!ta.value.trim();
+    $("lb-cnt").textContent=`${sel.length} of ${all} lead${all===1?"":"s"} ticked`;
+    $("lb-fill").innerHTML=bad?`<span class="neg">A group message is the same for everyone, so it can't include {name}, {fullname}, {interest} or {agent}. Take those out, or choose Individually.</span>`:`Fill-ins: ${grp?"{company} {phone}":"{name} (first name) {fullname} {interest} (the house or listing they asked about) {agent} {company} {phone}"}`;
+    const ex=sel[0]||pool().out[0],txt=ex?textFor(ex):smsFill(ta.value,ldSmsVars(null,true));
+    $("lb-pn").textContent=grp?"What everyone will get:":ex?`What ${ex.name||"the first lead"} will get:`:"Preview:";
+    $("lb-pv").textContent=txt;
+    const units=sel.reduce((s,l)=>s+smsUnits(textFor(l)),0);$("lb-len").textContent=`${txt.length} characters · ${smsUnits(txt)} SMS each`;
+    const when=later();let wl="";if(when){const at=schedAt("lb");wl=at?" on "+schedLabel(at):""}
+    $("lb-tot").innerHTML=`<b>${sel.length} SMS to send${wl}</b>, using about ${units} SMS credit${units===1?"":"s"}.${st.bal!==null?` Credit left: ${n0(st.bal)}${units>st.bal?' <span class="neg">: not enough for all of them. Top up first.</span>':""}`:""}${!st.live?` <span class="neg">The SMS sender hasn't checked in for a while, so messages may wait until it's back.</span>`:""}`;
+    armed=0;go.classList.remove("danger");go.disabled=!sel.length||bad||empty;
+    go.textContent=!sel.length?"No one ticked":empty?"Write your message first":bad?"Remove the name fill-ins":(when?`Schedule for ${sel.length} lead${sel.length===1?"":"s"}`:`Send to ${sel.length} lead${sel.length===1?"":"s"}`)};
+  fillStages();drawList();
+  $("lb-k").onchange=e=>{f.kind=e.target.value;if(!["open","all","lost"].includes(f.stage))f.stage="open";fillStages();drawList()};
+  $("lb-s").onchange=e=>{f.stage=e.target.value;drawList()};$("lb-a").onchange=e=>{f.agent=e.target.value;drawList()};
+  if($("lb-qx"))$("lb-qx").onclick=()=>{f.q="";$("lb-qc").remove();drawList()};
+  $("lb-all").onclick=()=>{pool().out.forEach(l=>off.delete(l.id));drawList()};$("lb-none").onclick=()=>{pool().out.forEach(l=>off.add(l.id));drawList()};
+  document.querySelectorAll('input[name="lb-mode"]').forEach(r=>r.onchange=()=>{const prev=mode;mode=r.value;if(!edited||ta.value.trim()===LB_DEF[prev].trim())ta.value=LB_DEF[mode];refresh()});
+  document.querySelectorAll('input[name="lb-when"]').forEach(r=>r.onchange=refresh);$("lb-at").addEventListener("input",()=>{const r=document.querySelector('input[name="lb-when"][value="later"]');if(r)r.checked=true;refresh()});
+  ta.oninput=()=>{edited=true;refresh()};
+  go.onclick=async()=>{const sel=picked();if(!sel.length)return;const when=later(),at=when?schedAt("lb"):"";
+    if(when&&!at){$("lb-tot").innerHTML=`<span class="neg">Pick a time at least a few minutes from now.</span>`;return}
+    if(Date.now()-armed>6000){armed=Date.now();go.classList.add("danger");go.textContent=at?`Tap again to schedule ${sel.length} SMS for ${schedLabel(at)}`:`Tap again to send ${sel.length} SMS now`;
+      setTimeout(()=>{if(armed&&Date.now()-armed>=6000&&go.isConnected)refresh()},6100);return}
+    armed=0;go.disabled=true;const batch=Date.now().toString(36),now=new Date().toISOString(),grp=mode==="grp";
+    const docs=withSched(sel.map(l=>({id:"ldb-"+batch+"-"+l.id,to:smsPhone(l.phone),tenantId:"",leadId:l.id,name:l.name||"",text:textFor(l),kind:"Lead",batch,mode:grp?"group":"individual",status:"queued",createdAt:now,by:ME.id||""})),at);
+    let n=0;for(let i=0;i<docs.length;i+=20){go.textContent=`Queuing ${Math.min(i+20,docs.length)} of ${docs.length}…`;n+=await smsQueue(docs.slice(i,i+20))}
+    if(!n){go.disabled=false;toast("Couldn't queue the messages. Check the connection and try again.");return}
+    const sent=new Set(docs.map(d=>d.leadId)),label=(at?"SMS scheduled for "+schedLabel(at):"SMS sent")+(grp?" (group)":"")+": ";
+    go.textContent="Adding a note to each lead…";
+    for(const l of sel){if(!sent.has(l.id))continue;const cur=get("leads",l.id)||l;try{await save("leads",{...cur,notes:ldNote(cur,label+textFor(l).replace(/\s+/g," ").slice(0,120),"sms")})}catch(e){}}
+    closeModal();toast(at?`${n} SMS scheduled for ${schedLabel(at)}`:`${n} SMS queued; they go out within a minute or two`)};
+}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b||b.dataset.a!=="ldBulk")return;e.preventDefault();e.stopPropagation();
+  if(!canSales()){toast("Your access doesn't include this. Ask the admin.");return}formLdBulk({listingId:b.dataset.listing||""})},true);
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}
