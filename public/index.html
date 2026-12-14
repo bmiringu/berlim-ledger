@@ -1184,6 +1184,21 @@ html nav.tabs::-webkit-scrollbar{width:6px}html nav.tabs::-webkit-scrollbar-trac
 #lb-t{width:100%;font:14px var(--body);padding:10px;border:1px solid var(--line);border-radius:10px}
 .lb-prev{margin-top:10px;background:#F7F9FC;border-radius:10px;padding:10px 12px}#lb-pv{white-space:pre-wrap;font-size:14px;margin:6px 0}
 .lb-tot{background:#F4EEDF;border-radius:10px;padding:10px 12px;font-size:14px}
+
+.sms-pill{border:0;cursor:pointer;font:inherit}.sms-pill:hover{filter:brightness(.95);text-decoration:underline}
+.sv{position:fixed;inset:0;z-index:1001;background:rgba(10,18,36,.55);display:flex;align-items:center;justify-content:center;padding:14px}
+.sv-card{background:#fff;border-radius:14px;max-width:460px;width:100%;max-height:92vh;overflow:auto;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.sv-head{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.sv-head .sub{display:block}
+.sv-bubble{margin-top:12px;background:#EEF2F8;border-radius:14px 14px 14px 4px;padding:12px 14px;white-space:pre-wrap;font-size:15px;line-height:1.45;word-break:break-word}
+.sv-meta{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0 0;font-size:14px}.sv-meta dt{color:var(--muted)}.sv-meta dd{margin:0}
+.sv-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.sv-list{display:grid}.sv-row{display:grid;grid-template-columns:150px 130px 1fr auto;gap:10px;align-items:center;text-align:left;padding:9px 16px;border:0;border-top:1px solid var(--line);background:none;font:inherit;cursor:pointer}
+.sv-row:hover{background:#F7F9FC}.sv-when{font-size:13px;color:var(--muted)}.sv-kind{font-size:13px}.sv-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+@media(max-width:640px){.sv-row{grid-template-columns:1fr auto}.sv-when{grid-column:1}.sv-kind{grid-column:1;grid-row:2}.sv-txt{grid-column:1/-1}.sv-row .pill{grid-column:2;grid-row:1}}
+.sms-lf{display:flex;gap:8px;flex-wrap:wrap}.sms-lf input{flex:2 1 220px}.sms-lf select{flex:1 1 140px}
+.sms-msg{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:420px;text-align:left;border:0;background:none;padding:0;font:inherit;font-size:13px;color:inherit;cursor:pointer}.sms-msg:hover{text-decoration:underline}
+
+.modal .mb>*{flex-shrink:0}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -2161,7 +2176,7 @@ function showStatement(tid){
     ${link?`<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Open link</a><button class="btn" id="stCopyLink">Copy link</button>`:""}
     <p id="stMsg" class="hint" style="width:100%;margin:0">${link?"Link ready: "+esc(link):(window.fbShare?"Creates a download link for the statement PDF. WhatsApp and email messages then include the link.":"Saves the statement PDF to your Google Drive and shares it with the tenant's email. WhatsApp and email messages then include the link.")}</p></div>`;
   const SD=statementData(tid),SY=stmtYearOf(SD,tid);
-  openModal("Tenant statement",share+yearTabs(SY.ys,SY.yr,"stYr",tid)+statementHTML(tid,SY.yr)+stmtInvoicesCard(tid),
+  openModal("Tenant statement",share+yearTabs(SY.ys,SY.yr,"stYr",tid)+statementHTML(tid,SY.yr)+stmtInvoicesCard(tid)+tSmsCard(tid),
     `<button class="btn" id="dlPdf">Download PDF</button>
      <a class="btn" href="${waLink(t.phone,text)}" target="_blank" rel="noopener">Send on WhatsApp${t.phone?"":" (choose chat)"}</a>
      <a class="btn" href="mailto:${encodeURIComponent(t.email||"")}?subject=${encodeURIComponent(sub)}&body=${encodeURIComponent(text)}" target="_blank" rel="noopener">Send by email</a>
@@ -3556,10 +3571,7 @@ function smsCard(){
      <span class="hint">Fill-ins: {name} {fullname} {house} {code} {property} {amount} {receipt} {balance} {balanceText} {items} (each charge this month: rent, water, electricity, service charge, penalties, balance b/f) {rent} (this month's rent) {others} (the other charges) {totalLine} ("Total due: KES …" when there are other charges) {month} {due} {paybill} {account} {company} {phone}. Tenants who have paid ahead are only thanked; their credit is not mentioned. One SMS is 160 characters; longer texts cost 2.</span></div>
     <div class="full row"><button class="btn primary" type="submit">Save SMS settings</button><button class="btn" type="button" data-a="smsNotice">Send a notice</button><button class="btn" type="button" data-a="smsCompose">Custom message</button><button class="btn" type="button" data-a="smsRemindNow">Send reminders now</button><span class="hint" id="smsMsg"></span></div>
    </form></div></div>
-   <div class="card"><div class="ch"><h2>Texts sent</h2></div><div class="tw">${log.length?`<table><thead><tr><th>When</th><th>Tenant</th><th>Phone</th><th>Type</th><th>Message</th><th>Status</th></tr></thead><tbody>
-    ${log.slice(0,150).map(x=>`<tr><td style="white-space:nowrap">${fmtDate((x.sentAt||x.createdAt||"").slice(0,10))}<span class="sub">${esc((x.sentAt||x.createdAt||"").slice(11,16))}</span></td><td>${esc(x.name||"")}</td><td>${esc(x.to||"")}</td><td><span class="pill ${SMS_KIND_PILL[x.kind]||""}">${esc(x.kind||"")}</span></td><td style="font-size:13px;max-width:420px">${esc(x.text||"")}</td>
-     <td>${x.status==="sent"?`<span class="pill p-good">Sent</span>`:x.status==="failed"?`<span class="pill p-bad" title="${esc(x.error||"")}">Failed</span> <button class="link" data-a="smsRetry" data-id="${esc(x.id)}">Retry</button>`:`<span class="pill">Waiting</span>`}</td></tr>`).join("")}
-    </tbody></table>`:`<div class="empty">No texts yet.</div>`}</div></div>`;
+   ${smsLogCard()}`;
 }
 function smsCompose(){
   const props=[...S.properties].sort((a,b)=>(a.code||"").localeCompare(b.code||""));
@@ -4009,7 +4021,7 @@ async function smsUtilBills(bills,force,preview){
 }
 function utilSmsState(inv){if(!inv)return "";const xs=S.sms.filter(x=>x.id&&x.id.startsWith("util-"+inv.id+"-")).sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));const x=xs[0];
   if(!x)return `<span class="sub">Not texted</span>`;const cur=x.id.startsWith(utilSmsId(inv));
-  return (x.status==="sent"?`<span class="pill p-good" title="${esc(x.text||"")}">SMS sent ${fmtDate((x.sentAt||"").slice(0,10))}</span>`:x.status==="failed"?`<span class="pill p-bad" title="${esc(x.error||"")}">SMS failed</span>`:`<span class="pill">SMS waiting</span>`)+(cur?"":`<span class="sub">Bill changed since</span>`)}
+  return smsBadge(x,x.status==="sent"?"SMS sent "+fmtDate((x.sentAt||"").slice(0,10)):x.status==="failed"?"SMS failed":"SMS waiting")+(cur?"":`<span class="sub">Bill changed since</span>`)}
 async function smsLandlordPaid(r){
   if(!smsReady())return;const c=smsCfg();if(r.method==="Settled before system"||r.smsOff)return;if(!r.smsText&&(!c.on||c.llMsg===false))return;
   const m=llPaidMsg(r);if(!smsPhone(m.ph))return;
@@ -4226,7 +4238,7 @@ function invoiceSmsText(i){
 function itemsFor(t,m){const invs=S.invoices.filter(i=>i.tenantId===t.id&&i.month===m&&!i.adj&&!i.reversed);const parts=invs.flatMap(netLines).map(lineSms);
   const prior=priorBal(t,invs.map(i=>i.id));if(prior)parts.push("Previous balance: KES "+n0(prior));const billed=invs.reduce((x,i)=>x+netLines(i).reduce((y,l)=>y+(+l.amt||0),0),0)+prior,owe=tenBal(t);if(parts.length&&owe>0&&billed-owe>0)parts.push("Paid so far: KES "+n0(billed-owe));return parts.join("\n")}
 function invSmsState(i){const xs=S.sms.filter(x=>x.id&&(x.id.startsWith("inv-"+i.id)||x.id.startsWith("util-"+i.id))).sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));const x=xs[0];if(!x)return "";
-  return x.status==="sent"?`<span class="pill p-good">SMS sent ${fmtDate((x.sentAt||"").slice(0,10))}</span>`:x.status==="failed"?`<span class="pill p-bad">SMS failed</span>`:`<span class="pill">SMS waiting</span>`}
+  return smsBadge(x,x.status==="sent"?"SMS sent "+fmtDate((x.sentAt||"").slice(0,10)):x.status==="failed"?"SMS failed":"SMS waiting")}
 function sendInvoiceSms(id){const i=get("invoices",id);if(!i)return;const t=get("tenants",i.tenantId)||{};
   if(!smsPhone(t.phone)){toast("This tenant has no valid phone number");return}const text=invoiceSmsText(i);
   openModal("Send "+esc(i.no)+" by SMS",`<p style="margin:0 0 8px">To <strong>${esc(t.name)}</strong> · ${esc(t.phone)}</p><textarea id="isTxt" rows="10" style="width:100%;font:14px var(--body);padding:10px;border:1px solid var(--line);border-radius:10px">${esc(text)}</textarea><p class="hint" id="isLen">${text.length} characters${text.length>160?" ("+Math.ceil(text.length/153)+" SMS)":""}</p>${schedRow("isS")}`,
@@ -6734,6 +6746,73 @@ function formLdBulk(pre){if(!smsReady()){toast("SMS works once the ledger is con
 }
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b||b.dataset.a!=="ldBulk")return;e.preventDefault();e.stopPropagation();
   if(!canSales()){toast("Your access doesn't include this. Ask the admin.");return}formLdBulk({listingId:b.dataset.listing||""})},true);
+/* ---------- read any text the ledger sent: a viewer that opens from every SMS badge, the tenant statement and the SMS log ---------- */
+let SMS_PAST=[],SMS_PAST_DONE=false,SMS_LOG_N=100;const SMS_LF={q:"",kind:"",st:""};
+const smsAll=()=>{const m=new Map();[...SMS_PAST,...(S.sms||[])].forEach(x=>{if(x&&x.id&&x.id[0]!=="_")m.set(x.id,x)});return [...m.values()].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""))};
+const smsGet=id=>(S.sms||[]).find(x=>x.id===id)||SMS_PAST.find(x=>x.id===id);
+const smsWhen=iso=>{if(!iso)return "";const d=new Date(iso);return isNaN(d)?"":d.toLocaleString("en-KE",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit",hour12:true})};
+const smsStLabel=x=>({sent:"Sent",failed:"Failed",scheduled:"Scheduled",cancelled:"Cancelled",sending:"Sending"})[x.status]||"Waiting";
+const smsStCls=x=>({sent:"p-good",failed:"p-bad",scheduled:"p-warn",cancelled:"p-mute"})[x.status]||"";
+function smsErrText(e){e=String(e||"");if(!/<html|<!doctype/i.test(e))return e;const t=(e.match(/<title>([^<]*)<\/title>/i)||[])[1]||"";return "Mspace refused it"+(t?": "+t.replace(/HTTP Status \d+\s*[–-]\s*/i,""):"")}
+/* a status badge you can tap to read the message */
+function smsBadge(x,label){if(!x)return "";return `<button type="button" class="pill ${smsStCls(x)} sms-pill" data-a="smsView" data-id="${esc(x.id)}" title="Read the message">${esc(label||smsStLabel(x))}</button>`}
+function smsView(id){const x=smsGet(id);if(!x){toast("That text isn't loaded. Open SMS and load older texts.");return}
+  document.querySelectorAll(".sv").forEach(e=>e.remove());const t=x.tenantId?get("tenants",x.tenantId):null,st=x.status||"queued",who=x.by?staffLabel(x.by):"";
+  const canAgain=smsReady()&&!!x.to&&!!x.text&&(ME.admin||can("tenants"))&&!["queued","sending","scheduled"].includes(st);
+  const ov=document.createElement("div");ov.className="sv";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-label","Text message to "+(x.name||x.to||""));
+  ov.innerHTML=`<div class="sv-card"><div class="sv-head"><div><b>${esc(x.name||(t&&t.name)||"Text message")}</b><span class="sub">${esc(x.to||"")}${x.kind?" · "+esc(x.kind):""}</span></div><button type="button" class="btn sm" id="svX">Close</button></div>
+   <div class="sv-bubble">${esc(x.text||"No wording was saved for this text.")}</div>
+   <p class="hint" style="margin:6px 0 0">${String(x.text||"").length} characters · ${smsUnits(x.text)} SMS</p>
+   <dl class="sv-meta"><dt>Status</dt><dd><span class="pill ${smsStCls(x)}">${esc(smsStLabel(x))}</span></dd>
+    <dt>Queued</dt><dd>${esc(smsWhen(x.createdAt))||"—"}</dd>
+    ${x.dueAt?`<dt>Scheduled for</dt><dd>${esc(smsWhen(x.dueAt))}</dd>`:""}
+    ${x.sentAt?`<dt>Sent</dt><dd>${esc(smsWhen(x.sentAt))}</dd>`:""}
+    ${x.cancelledAt?`<dt>Cancelled</dt><dd>${esc(smsWhen(x.cancelledAt))}</dd>`:""}
+    ${st==="failed"&&x.error?`<dt>Why it failed</dt><dd class="neg">${esc(smsErrText(x.error))}</dd>`:""}
+    ${x.messageId?`<dt>Mspace ref</dt><dd>${esc(x.messageId)}</dd>`:""}
+    ${who?`<dt>By</dt><dd>${esc(who)}</dd>`:""}</dl>
+   <div class="sv-foot"><button type="button" class="btn" id="svCp">Copy message</button>${canAgain?`<button type="button" class="btn" id="svAgain">${st==="failed"?"Try again":"Send again"}</button>`:""}</div></div>`;
+  document.body.appendChild(ov);const prev=document.activeElement;
+  const close=()=>{ov.remove();document.removeEventListener("keydown",esk,true);if(prev&&prev.focus)try{prev.focus()}catch(e){}},esk=e=>{if(e.key==="Escape"){e.stopPropagation();e.preventDefault();close()}};
+  document.addEventListener("keydown",esk,true);ov.addEventListener("click",e=>{if(e.target===ov)close()});ov.querySelector("#svX").onclick=close;ov.querySelector("#svX").focus();
+  ov.querySelector("#svCp").onclick=async()=>{try{await navigator.clipboard.writeText(x.text||"");toast("Message copied")}catch(e){toast("Copy was blocked by the browser")}};
+  const ag=ov.querySelector("#svAgain");if(ag){let armed=0;ag.onclick=async()=>{
+    if(Date.now()-armed>6000){armed=Date.now();ag.classList.add("danger");ag.textContent=st==="failed"?"Tap again to retry":"Tap again to send it again";setTimeout(()=>{if(ag.isConnected&&Date.now()-armed>=6000){ag.classList.remove("danger");ag.textContent=st==="failed"?"Try again":"Send again"}},6100);return}
+    ag.disabled=true;try{if(st==="failed"){await db.collection("sms").doc(x.id).set({...x,status:"queued",error:"",tries:0});smsPoke();toast("Will try again within a minute")}
+      else{const n=await smsQueue([{id:x.id.slice(0,60)+"-again-"+Date.now().toString(36),to:x.to,tenantId:x.tenantId||"",leadId:x.leadId||"",name:x.name||"",text:x.text,kind:x.kind||"Text",status:"queued",createdAt:new Date().toISOString(),by:ME.id||""}]);toast(n?"Sent again: it goes out within a minute":"Couldn't queue it")}
+      close()}catch(e){ag.disabled=false;toast("Couldn't do that just now. Check the connection.")}}}}
+/* the tenant statement: every text this tenant has been sent */
+function tSmsCard(tid){if(!window.FB_BUILD)return "";const t=get("tenants",tid)||{},ph=smsPhone(t.phone);
+  const xs=smsAll().filter(x=>x.tenantId===tid||(!x.tenantId&&ph&&x.to===ph));
+  return `<div class="card" style="margin-top:14px"><div class="ch"><h2>Texts sent to ${esc(String(t.name||"this tenant").split(" ")[0])}</h2><span style="color:var(--muted);font-size:13px">${xs.length?"Tap a text to read it in full.":""}</span></div>
+   ${xs.length?`<div class="sv-list">${xs.slice(0,60).map(x=>`<button type="button" class="sv-row" data-a="smsView" data-id="${esc(x.id)}"><span class="sv-when">${esc(smsWhen(x.sentAt||x.createdAt))}</span><span class="sv-kind">${esc(x.kind||"Text")}</span><span class="sv-txt">${esc(String(x.text||"").replace(/\s+/g," "))}</span><span class="pill ${smsStCls(x)}">${esc(smsStLabel(x))}</span></button>`).join("")}</div>${xs.length>60?`<p class="hint" style="padding:0 16px 12px">Showing the latest 60 of ${xs.length}. The SMS page lists them all.</p>`:""}`:`<div class="cb"><p class="sub" style="margin:0">No texts in the last ${SMS_PAST_DONE?"":"60 days "}to this tenant.</p></div>`}</div>`}
+/* the SMS page: search, filter and read every text */
+function smsLogRows(){const q=SMS_LF.q.trim().toLowerCase();
+  return smsAll().filter(x=>(!SMS_LF.kind||x.kind===SMS_LF.kind)&&(!SMS_LF.st||(SMS_LF.st==="waiting"?["queued","sending"].includes(x.status||"queued"):x.status===SMS_LF.st))&&(!q||[x.name,x.to,x.text,x.kind].join(" ").toLowerCase().includes(q)))}
+function smsLogHTML(){const rows=smsLogRows(),shown=rows.slice(0,SMS_LOG_N);
+  return rows.length?`<table class="sms-log"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Message</th><th>Status</th></tr></thead><tbody>
+   ${shown.map(x=>`<tr><td style="white-space:nowrap">${esc(smsWhen(x.sentAt||x.createdAt))}</td><td>${esc(x.name||"")}<span class="sub">${esc(x.to||"")}</span></td><td><span class="pill ${SMS_KIND_PILL[x.kind]||""}">${esc(x.kind||"")}</span></td>
+    <td><button type="button" class="sms-msg" data-a="smsView" data-id="${esc(x.id)}" title="Read the full message">${esc(String(x.text||"").replace(/\s+/g," "))}</button></td>
+    <td style="white-space:nowrap">${smsBadge(x)}${x.status==="failed"?` <button class="link" data-a="smsRetry" data-id="${esc(x.id)}">Retry</button>`:""}</td></tr>`).join("")}</tbody></table>
+   ${rows.length>shown.length?`<div class="row" style="padding:10px 16px"><button class="btn sm" data-a="smsMore">Show ${Math.min(100,rows.length-shown.length)} more</button><span class="hint">${shown.length} of ${rows.length} shown</span></div>`:""}`
+   :`<div class="empty">${smsAll().length?"No texts match.":"No texts yet."}</div>`}
+function smsLogCard(){const kinds=[...new Set(smsAll().map(x=>x.kind).filter(Boolean))].sort(),oldest=smsAll().map(x=>x.createdAt||"").filter(Boolean).sort()[0];
+  return `<div class="card"><div class="ch"><h2>Texts sent</h2><span style="color:var(--muted);font-size:13px">Tap any message to read it in full.</span></div>
+   <div class="cb sms-lf"><input type="search" id="smsQ" placeholder="Search name, phone or words in the message" value="${esc(SMS_LF.q)}" aria-label="Search texts">
+    <select id="smsK" aria-label="Type of text"><option value="">All types</option>${kinds.map(k=>`<option ${k===SMS_LF.kind?"selected":""}>${esc(k)}</option>`).join("")}</select>
+    <select id="smsS" aria-label="Status"><option value="">Any status</option>${[["sent","Sent"],["failed","Failed"],["waiting","Waiting"],["scheduled","Scheduled"],["cancelled","Cancelled"]].map(([k,l])=>`<option value="${k}" ${k===SMS_LF.st?"selected":""}>${l}</option>`).join("")}</select></div>
+   <div class="tw" id="smsLogBox">${smsLogHTML()}</div>
+   <div class="row" style="padding:10px 16px;border-top:1px solid var(--line)">${SMS_PAST_DONE?`<span class="hint">All older texts are loaded.</span>`:`<button class="btn sm" data-a="smsOlder">Load texts older than ${esc(oldest?fmtDate(oldest.slice(0,10)):"60 days")}</button><span class="hint">The ledger keeps the last 60 days loaded.</span>`}</div></div>`}
+const smsLogRefresh=()=>{const b=document.getElementById("smsLogBox");if(b)b.innerHTML=smsLogHTML()};
+document.addEventListener("input",e=>{if(e.target&&e.target.id==="smsQ"){SMS_LF.q=e.target.value;SMS_LOG_N=100;smsLogRefresh()}});
+document.addEventListener("change",e=>{const id=e.target&&e.target.id;if(id==="smsK"){SMS_LF.kind=e.target.value;SMS_LOG_N=100;smsLogRefresh()}else if(id==="smsS"){SMS_LF.st=e.target.value;SMS_LOG_N=100;smsLogRefresh()}});
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;
+  if(a==="smsView"){e.preventDefault();e.stopPropagation();smsView(b.dataset.id)}
+  else if(a==="smsMore"){e.preventDefault();SMS_LOG_N+=100;smsLogRefresh()}
+  else if(a==="smsOlder"){e.preventDefault();if(!window.fbSmsOlder){toast("Older texts can be loaded on the live site");return}b.disabled=true;b.textContent="Loading…";
+    try{const oldest=smsAll().map(x=>x.createdAt||"").filter(Boolean).sort()[0]||new Date().toISOString();const got=await window.fbSmsOlder(oldest,300);
+      const have=new Set(smsAll().map(x=>x.id));got.forEach(x=>{if(x.id&&!have.has(x.id))SMS_PAST.push(x)});if(got.length<300)SMS_PAST_DONE=true;toast(got.length?`Loaded ${got.length} older text${got.length===1?"":"s"}`:"There are no older texts");render()}
+    catch(err){b.disabled=false;b.textContent="Load older texts";toast("Couldn't load older texts. Check the connection.")}}},true);
 const VIEWS={leases:vLeases,portal:vPortal,sales:vSales,inspect:vInspect,accounts:vAccounts,funds:vAccounts,maint:vMaint,mgmt:vMgmt,dashboard:()=>{if(ME.admin&&filters.code==="all"&&!(IMP&&S.settings.importedVersion!==IMP.version))return vExecDash();const h=vDashboard(),a=leaseAlert()+salesAlert(),i=h.indexOf("</div>",h.indexOf("pagehead"));return a&&i>0&&filters.code==="all"?h.slice(0,i+6)+h.slice(i+6).replace(/<\/div>/,"</div>"+a):h},tenants:vTenants,units:vUnits,utilities:vUtilities,invoices:vInvoices,payments:vPayments,providers:vProviders,landlords:()=>filters.llTab==="register"?vLandlordRegister():vLandlords(),approvals:()=>{const h=vApprovals(),c=pendingCard(),i=h.indexOf("</div>",h.indexOf("pagehead"));return c&&i>0?h.slice(0,i+6)+c+h.slice(i+6):c+h},setup:vSetup,admin:vAdmin};
 let pendingRender=false;
 let _rq=null;function smsSig(){return (S.sms||[]).filter(x=>x.id[0]!=="_").map(x=>x.id+":"+x.status).join("|")}

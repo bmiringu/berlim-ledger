@@ -216,6 +216,7 @@ const fails = () => { try { return JSON.parse(localStorage.getItem(FAILS) || "{}
 function lockedFor() { const f = fails(); return f.until && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 60000) : 0; }
 function noteFail() { const f = fails(), n = (f.n || 0) + 1; const o = n >= 5 ? { n: 0, until: Date.now() + 5 * 60 * 1000 } : { n }; try { localStorage.setItem(FAILS, JSON.stringify(o)); } catch (e) {} return o.until ? 0 : 5 - n; }
 function clearFails() { try { localStorage.removeItem(FAILS); } catch (e) {} }
+window.fbSmsOlder = async (before, n = 300) => { const q = await getDocs(query(collection(fs, "sms"), where("createdAt", "<", before), orderBy("createdAt", "desc"), limit(n))); return q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.id[0] !== "_"); };
 window.fbRecentLogins = async (n = 60) => { const q = await getDocs(query(collection(fs, "logins"), orderBy("at", "desc"), limit(n))); return q.docs.map(d => d.data()); };
 window.fbSignOutNow = () => secureSignOut("manual");
 
