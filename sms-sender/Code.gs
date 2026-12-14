@@ -1,5 +1,6 @@
 /**
  * Berlim Homes Rent Ledger: SMS sender (Mspace).
+ * Mspace takes JSON requests only (it stopped accepting XML on 12 Dec 2026, replying "415 Unsupported Media Type").
  * Runs every minute on Google's servers. It reads texts the ledger has queued in the
  * Firestore "sms" collection, sends them through Mspace, and marks each one Sent or Failed.
  *
@@ -97,14 +98,20 @@ function queued_() {
 }
 
 /* ---------- Mspace ---------- */
-function xml_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
-function mspace_(path, xmlBody) {
+function mspace_(path, body) {
   const c = creds_();
   const r = UrlFetchApp.fetch(MSPACE + path, {
-    method: 'post', muteHttpExceptions: true, contentType: 'application/xml',
-    headers: { apikey: c.key, Accept: 'application/json' }, payload: xmlBody
+    method: 'post', muteHttpExceptions: true, contentType: 'application/json',
+    headers: { apikey: c.key, Accept: 'application/json' }, payload: JSON.stringify(body)
   });
   return { code: r.getResponseCode(), text: r.getContentText() || '' };
+}
+/* an error page from Mspace as one readable line, e.g. "Mspace HTTP 415: Unsupported Media Type" */
+function plain_(code, t) {
+  t = String(t || '');
+  if (!/<html|<!doctype/i.test(t)) return t;
+  const title = (t.match(/<title>([^<]*)<\/title>/i) || [])[1] || t.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  return ('Mspace HTTP ' + code + ': ' + title.replace(/HTTP Status \d+\s*[–-]\s*/i, '')).replace(/\s+/g, ' ').trim();
 }
 function phone_(p) {
   let d = String(p || '').replace(/\D/g, '');
@@ -113,8 +120,8 @@ function phone_(p) {
 }
 function sendOne_(to, text) {
   const c = creds_();
-  const r = mspace_('sendtext', '<sms><username>' + xml_(c.user) + '</username><senderId>' + xml_(c.sender) + '</senderId><recipient>' + to + '</recipient><message>' + xml_(text) + '</message></sms>');
-  const t = r.text, low = t.toLowerCase();
+  const r = mspace_('sendtext', { username: c.user, senderId: c.sender, recipient: to, message: text });
+  const t = plain_(r.code, r.text), low = t.toLowerCase();
   // Mspace replies {"message":[{"messageId":"87474190","status":111,"statusDescription":"Message sent succesfully"}]}
   // errors come back as HTTP 200 too, e.g. status 100 "ERR113 - Invalid sender Id."
   let messageId = '', status = null;
@@ -126,7 +133,7 @@ function sendOne_(to, text) {
 }
 function balance_() {
   const c = creds_();
-  const r = mspace_('balance', '<user><username>' + xml_(c.user) + '</username></user>');
+  const r = mspace_('balance', { username: c.user });
   const n = parseInt(String(r.text).replace(/[^\d-]/g, ''), 10);
   return r.code < 300 && !isNaN(n) ? n : null;
 }
@@ -211,6 +218,6 @@ function sendTestSms() {
 function checkMspace() {
   const c = creds_();
   console.log('Username has ' + c.user.length + ' characters; sender ID: ' + c.sender + '; key has ' + c.key.length + ' characters');
-  const a = mspace_('balance', '<user><username>' + xml_(c.user) + '</username></user>');
-  console.log('POST balance -> ' + a.code + ': ' + a.text.slice(0, 300));
+  const a = mspace_('balance', { username: c.user });
+  console.log('POST balance -> ' + a.code + ': ' + plain_(a.code, a.text).slice(0, 300));
 }
