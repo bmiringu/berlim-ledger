@@ -1222,6 +1222,9 @@ header.mast .brand{position:relative}
 .hol-card .btn.gold{background:#C9A962;border-color:#C9A962;color:#0F1E3A;font-weight:600}.hol-card .btn.gold:hover{background:#D6B97A}
 .hol-card .btn.hol-ghost{background:transparent;color:#F3EEE2;border:1px solid rgba(243,238,226,.45)}.hol-card .btn.hol-ghost:hover{background:rgba(255,255,255,.1)}
 @media(max-width:640px){.hol-card{padding:16px;gap:10px;align-items:flex-start}.hol-card h2{font-size:23px}.hol-card p{font-size:14px}.hol-art{width:92px}}
+
+.lb-tpl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.lb-tpl select{flex:1 1 220px;min-width:0}
+.lb-tname{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.lb-tname[hidden],.lb-tpl [hidden]{display:none}.lb-tname input{flex:1 1 240px;min-width:0;font:14px var(--body);padding:7px 10px;border:1px solid var(--line);border-radius:8px}
 </style>
 <style id="fb">
 body.fb-locked>header,body.fb-locked>nav,body.fb-locked>main{visibility:hidden}
@@ -6699,6 +6702,8 @@ const LB_DEF={ind:"Dear {name},\n\n\n{company} {phone}",grp:"Hello,\n\n\n{compan
 function ldSmsVars(l,grp){const s=S.settings||{},v={company:s.company||"Berlim Homes Ltd",phone:(s.phone||"").split("/")[0].trim()};if(grp||!l)return v;
   const ls=l.listingId?get("listings",l.listingId):null;return {...v,name:String(l.name||"").trim().split(/\s+/)[0]||"",fullname:l.name||"",interest:ls?ls.title:(l.interest||""),agent:l.agent||""}}
 /* leads that match the filters and can get an SMS: one per phone number */
+function lbTplOpts(sel,list){const L=list||(Array.isArray((S.settings||{}).smsTemplates)?S.settings.smsTemplates:[]);
+  return `<option value="">${L.length?"Use a saved template…":"No saved templates yet"}</option>`+[...L].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(t=>`<option value="${esc(t.id)}" ${t.id===sel?"selected":""}>${esc(t.name)}${t.mode==="grp"?" (group)":""}</option>`).join("")}
 function ldBulkPool(f){const seen=new Set(),out=[],skip={nophone:0,dup:0};
   for(const l of S.leads){if(f.kind!=="all"&&l.kind!==f.kind)continue;if(f.agent!=="all"&&(l.agent||"")!==f.agent)continue;if(f.listingId&&l.listingId!==f.listingId)continue;
     if(f.stage==="open"&&!ldOpen(l))continue;if(f.stage==="lost"&&l.stage!=="Lost")continue;if(!["open","all","lost"].includes(f.stage)&&l.stage!==f.stage)continue;
@@ -6722,7 +6727,10 @@ function formLdBulk(pre){if(!smsReady()){toast("SMS works once the ledger is con
     <label class="lb-opt"><input type="radio" name="lb-mode" value="ind" checked><span><b>Individually</b><span class="sub">Each lead gets their own message with their name in it, like “Dear Mary”.</span></span></label>
     <label class="lb-opt"><input type="radio" name="lb-mode" value="grp"><span><b>As a group</b><span class="sub">One message, word for word the same for everyone.</span></span></label>
     <p class="hint" style="margin:6px 0 0">Either way, each person gets an ordinary SMS on their own phone. Nobody sees who else got it.</p></section>
-   <section class="lb-sec"><h3>Message</h3><textarea id="lb-t" rows="6" aria-label="Message">${esc(LB_DEF.ind)}</textarea><span class="hint" id="lb-fill"></span>
+   <section class="lb-sec"><h3>Message</h3>
+    <div class="lb-tpl"><select id="lb-tpl" aria-label="Use a saved template">${lbTplOpts()}</select>${ME.admin?`<button type="button" class="btn sm" id="lb-tdel" hidden>Delete template</button><button type="button" class="btn sm" id="lb-tsave">Save as template</button>`:""}</div>
+    <div class="lb-tname" id="lb-tnw" hidden><input id="lb-tn" placeholder="Template name, e.g. Christmas: invite landlords to meet" aria-label="Template name" maxlength="60"><button type="button" class="btn sm primary" id="lb-tok">Save template</button><button type="button" class="btn sm" id="lb-tx">Cancel</button></div>
+    <textarea id="lb-t" rows="6" aria-label="Message">${esc(LB_DEF.ind)}</textarea><span class="hint" id="lb-fill"></span>
     <div class="lb-prev"><span class="sub" id="lb-pn"></span><div id="lb-pv"></div><span class="hint" id="lb-len"></span></div></section>
    <section class="lb-sec"><h3>When</h3>${schedRow("lb")}</section>
    <div class="lb-tot" id="lb-tot"></div></div>`,
@@ -6755,6 +6763,20 @@ function formLdBulk(pre){if(!smsReady()){toast("SMS works once the ledger is con
   document.querySelectorAll('input[name="lb-mode"]').forEach(r=>r.onchange=()=>{const prev=mode;mode=r.value;if(!edited||ta.value.trim()===LB_DEF[prev].trim())ta.value=LB_DEF[mode];refresh()});
   document.querySelectorAll('input[name="lb-when"]').forEach(r=>r.onchange=refresh);$("lb-at").addEventListener("input",()=>{const r=document.querySelector('input[name="lb-when"][value="later"]');if(r)r.checked=true;refresh()});
   ta.oninput=()=>{edited=true;refresh()};
+  /* saved templates: pick one to fill the message; administrators save and delete them */
+  const tp=$("lb-tpl"),tdel=$("lb-tdel"),tsave=$("lb-tsave"),tnw=$("lb-tnw"),tn=$("lb-tn");
+  let tpls=Array.isArray(S.settings.smsTemplates)?[...S.settings.smsTemplates]:[];const tplList=()=>tpls;
+  tp.onchange=()=>{const t=tplList().find(x=>x.id===tp.value);if(tdel)tdel.hidden=!t;if(!t)return;
+    if(t.mode&&t.mode!==mode){const r=document.querySelector(`input[name="lb-mode"][value="${t.mode}"]`);if(r){r.checked=true;mode=t.mode}}ta.value=t.text;edited=true;refresh()};
+  if(tsave)tsave.onclick=()=>{tnw.hidden=false;tn.value=(tplList().find(x=>x.id===tp.value)||{}).name||"";tn.focus()};
+  if($("lb-tx"))$("lb-tx").onclick=()=>{tnw.hidden=true};
+  if($("lb-tok"))$("lb-tok").onclick=async()=>{const name=tn.value.trim();if(!name){toast("Give the template a name");tn.focus();return}
+    if(!ta.value.trim()||ta.value.trim()===LB_DEF[mode].trim()){toast("Write the message first");return}
+    const old=tplList().find(x=>x.name.toLowerCase()===name.toLowerCase()),t={id:old?old.id:"tpl"+Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,text:ta.value,mode,at:todayStr,by:ME.id||""};
+    const next=[...tpls.filter(x=>x.id!==t.id),t];if(await saveSettings({...S.settings,smsTemplates:next})){tpls=next;tp.innerHTML=lbTplOpts(t.id,tpls);if(tdel)tdel.hidden=false;tnw.hidden=true;toast(`Template saved: ${name}`)}};
+  if(tdel)tdel.onclick=async()=>{const t=tplList().find(x=>x.id===tp.value);if(!t)return;
+    if(tdel.dataset.sure!=="1"){tdel.dataset.sure="1";tdel.textContent="Tap again to delete";setTimeout(()=>{if(tdel.isConnected){tdel.dataset.sure="";tdel.textContent="Delete template"}},5000);return}
+    const next=tpls.filter(x=>x.id!==t.id);if(await saveSettings({...S.settings,smsTemplates:next})){tpls=next;tp.innerHTML=lbTplOpts("",tpls);tdel.hidden=true;tdel.dataset.sure="";tdel.textContent="Delete template";toast(`Template deleted: ${t.name}`)}};
   go.onclick=async()=>{const sel=picked();if(!sel.length)return;const when=later(),at=when?schedAt("lb"):"";
     if(when&&!at){$("lb-tot").innerHTML=`<span class="neg">Pick a time at least a few minutes from now.</span>`;return}
     if(Date.now()-armed>6000){armed=Date.now();go.classList.add("danger");go.textContent=at?`Tap again to schedule ${sel.length} SMS for ${schedLabel(at)}`:`Tap again to send ${sel.length} SMS now`;
